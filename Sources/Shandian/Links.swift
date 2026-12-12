@@ -169,7 +169,7 @@ enum LinkKind: Equatable {
         return parts.url ?? url
     }
 
-    static func of(_ raw: String) -> LinkKind? {
+    static func of(_ raw: String, customDomains: [String]? = nil) -> LinkKind? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = s.lowercased()
         if lower.hasPrefix("magnet:?") { return .magnet }
@@ -191,6 +191,10 @@ enum LinkKind: Equatable {
         if isBilibiliLiveHomePage(s) { return .http }
         if videoHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return .videoSite }
         if url.path.lowercased().hasSuffix(".torrent") { return .torrentFile }  // 网页上的种子链接，按种子处理（存影片目录、只选正片）
+        if scheme != "ftp", url.user == nil, url.password == nil,
+           CustomVideoSites.isPage(host: host, pathExtension: url.pathExtension, domains: customDomains) {
+            return .videoSite
+        }
         return .http
     }
 

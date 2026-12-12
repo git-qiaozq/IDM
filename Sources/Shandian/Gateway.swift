@@ -195,6 +195,11 @@ final class Gateway: @unchecked Sendable {
         }
         guard r.method == "POST", let obj = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else { return (400, json(["ok": false])) }
         if let origin = r.headers["origin"], Self.storeOrigins.contains(origin), !Self.validStorePayload(obj) { return (400, json(["ok": false])) }
+        if r.path == "/extension/custom-video-site" {
+            guard let host = obj["host"] as? String, host.utf8.count <= 254,
+                  let ext = obj["ext"] as? String, ext.utf8.count <= 64 else { return (400, json(["ok": false])) }
+            return (200, json(["ok": true, "custom": CustomVideoSites.isPage(host: host, pathExtension: ext)]))
+        }
         if r.path == "/extension/feishu-media" || r.path == "/extension/feishu-media/download" {
             guard let raw = obj["url"] as? String, raw.utf8.count <= 8192,
                   let url = FeishuMedia.documentURL(raw) else { return (400, json(["ok": false])) }
@@ -290,6 +295,10 @@ final class Gateway: @unchecked Sendable {
         }
         let headers = obj["headers"] as? [String: String] ?? [:]
         if let cookies = obj["cookies"] as? [[String: Any]] { SiteCookies.save(cookies, for: url) }   // 抖音、小红书的登录信息
+        // 弹窗打开后名单可能已被删除。避免把已失效的页面下载成 HTML。
+        if obj["mediaType"] as? String == "customPage", LinkKind.of(url) != .videoSite {
+            return (409, json(["ok": false]))
+        }
         let forceVideo = obj["mediaType"] as? String == "stream" && ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "")
         if let origin = r.headers["origin"], Self.storeOrigins.contains(origin) {
             let accepted = await MainActor.run { () -> Bool in

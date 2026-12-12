@@ -59,6 +59,23 @@ async function run(url, reply) {
   await p.elements.scan.onclick();
   assert.deepEqual(labels(p).map(([name]) => name), ['第一段', '第二段']);
   assert.equal((await p.click()).item, first);
+  let automaticScan = false;
+  p = await run('https://watch.example.org/clip/123', ({ type }) => {
+    if (type === 'customVideoSite') return { custom: true };
+    if (type === 'scanMedia') { automaticScan = true; return { items }; }
+    if (type === 'captureStatus') return { active: true, items };
+    return { ok: true };
+  });
+  assert.equal(automaticScan, false);
+  assert.equal(p.elements.results.children.length, 0);
+  assert.equal(p.elements.dl.textContent, '下载这个视频');
+  assert.match(p.elements.hint.textContent, /自定义网站/);
+  await p.elements.scan.onclick();
+  assert.equal(p.elements.results.children.length, 2);
+  const customPage = await p.click();
+  assert.equal(customPage.type, 'downloadPage');
+  assert.equal(customPage.customPage, true);
+  assert.equal(customPage.requireVideo, false);
   const feishu = 'https://example.feishu.cn/wiki/TestDoc';
   const files = Array.from({ length: 24 }, (_, i) => ({ id: String(i), name: `视频 ${i + 1}.mp4`, size: 1024 }));
   p = await run(feishu, ({ type }) => type === 'scanFeishuMedia'

@@ -425,7 +425,24 @@ async function reloadAndWait(tabId, extraMs) {
   await new Promise((r) => setTimeout(r, extraMs));
 }
 
-async function downloadVideoInTab(tab, requireVideo = false) {
+// 只在用户打开面板或点视频菜单时查询本机。名单保留在 App，不传网页路径和查询参数。
+async function isCustomVideoPage(raw) {
+  try {
+    const u = new URL(raw);
+    if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return false;
+    const ext = decodeURIComponent(u.pathname).match(/\.([a-z0-9]{1,12})\/?$/i)?.[1] || "";
+    const res = await fetch("http://127.0.0.1:6800/extension/custom-video-site", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host: u.hostname, ext }),
+      signal: AbortSignal.timeout(1500)
+    });
+    return res.ok && (await res.json()).custom === true;
+  } catch (_) { return false; }
+}
+
+async function downloadVideoInTab(tab, requireVideo = false, customPage = false) {
+  // 名单内优先解析原始页面。避免误取预览、播放器初始化分片或之前侦测到的媒体。
+  if (customPage) return sendToApp(tab.url, tab.url, undefined, tab.id, "customPage");
   let picked = await pickInTab(tab.id);
   // 抖音页面如果是扩展装好 / 更新之前打开的，douyin-hook.js 没挂上、什么都没记：刷新一次再取（10-29 用户：点了没下成）
   if (!picked && /(^|\.)douyin\.com$/.test(new URL(tab.url).hostname)) {
@@ -734,6 +751,10 @@ chrome.downloads.onCreated.addListener(async (item) => {
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.mediaType === "video" && !info.linkUrl && await isCustomVideoPage(tab?.url)) {
+    await downloadVideoInTab(tab, false, true);
+    return;
+  }
   if (info.menuItemId === "shandian-page") {
     await downloadVideoInTab(tab);
     return;
@@ -787,9 +808,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     resolveURL().then((ok) => reply({ ok: ok === true })).catch(() => reply({ ok: false }));
     return true;
   }
+  if (msg.type === "customVideoSite") {
+    chrome.tabs.get(msg.tabId).then(tab => isCustomVideoPage(tab.url))
+      .then(custom => reply({ custom })).catch(() => reply({ custom: false }));
+    return true;
+  }
   if (msg.type === "downloadPage") {
     // 工具栏面板会带 tabId；视频上的「下载」按钮从页面里发来，用发送它的标签页
-    chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(() => reply({ ok: false }));
+    chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo, msg.customPage === true)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(() => reply({ ok: false }));
     return true; // 异步回复
   }
   if (msg.type === "startCapture") {

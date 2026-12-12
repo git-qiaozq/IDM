@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.95 · 2026-12-12（开发版）
+
+- Proxy settings have moved to the new Advanced tab. Your existing settings are preserved.
+- Add one video site per line or paste several URLs at once. Shandian and its browser extension will prioritize the page URL for listed sites.
+
 ## 0.22.94 · 2026-12-12（开发版）
 
 - The custom proxy now covers all overseas sites. Known mainland Chinese sites, local addresses and BitTorrent tasks keep their existing connections.

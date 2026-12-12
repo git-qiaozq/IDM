@@ -67,7 +67,7 @@ final class SleepGuard {
     }
 }
 
-enum SettingsTab { case general, download, subtitles, acceleration, browser, ai }
+enum SettingsTab { case general, download, subtitles, acceleration, browser, ai, advanced }
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
@@ -251,8 +251,6 @@ struct SettingsView: View {
                 Text("仅提示磁力、视频页面和常见文件链接；不会自动开始下载。关闭后仍可手动粘贴。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-
-            ProxySettings()
 
             Section("保存位置") {
                 dirRow(L("磁力、种子"), key: "dir.movie", current: Folders.movies)
@@ -677,6 +675,10 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Agent 工具", systemImage: "sparkles") }
             .tag(SettingsTab.ai)
+
+            AdvancedSettingsView()
+                .tabItem { Label("高级设置", systemImage: "slider.horizontal.3") }
+                .tag(SettingsTab.advanced)
         }
         .onReceive(NotificationCenter.default.publisher(for: PikPak.loginChanged)) { _ in pkState = PikPak.loggedInUser; pkProblem = UserDefaults.standard.bool(forKey: "pikpakSessionProblem") }
         .onAppear {

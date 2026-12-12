@@ -62,6 +62,7 @@ const SHANDIAN_EN = {
   "下载最新音频": "Download Latest Audio",
   "下载最新视频": "Download Latest Video",
   "下载第一条音频": "Download First Audio",
+  "已匹配自定义网站，将优先解析当前网页。也可手动扫描其他媒体。": "Custom site matched. Shandian will use the page URL. You can also scan for other media.",
   "下载第一个视频": "Download First Video",
   "下载最新一条音频": "Download Latest Audio",
   "下载最新一条视频": "Download Latest Video",

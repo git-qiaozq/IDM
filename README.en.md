@@ -57,7 +57,7 @@ Shandian uses FFmpeg to combine separate picture and sound tracks into one video
 
 A download reports that FFmpeg is missing, or that the YouTube parsing component is missing, only when that automatic fetch fails. Work through these steps in order:
 
-1. **Use the in-app button first.** Open Settings → Downloads and choose Fetch components. If this fails, check Settings → Downloads → Proxy and retry.
+1. **Use the in-app button first.** Open Settings → Downloads and choose Fetch components. If this fails, check Settings → Advanced → Proxy and retry.
 2. **Ask an agent if it still fails.** With a local agent such as Codex or Claude Code, send it this request. “Shandian says FFmpeg is missing on my Mac. Check whether it’s installed. If it needs installing, tell me first. Once I confirm, install it and verify that it works.”
 3. **Install it yourself with Homebrew.** Press ⌘ + Space, search for Terminal, and open it. Type `brew install ffmpeg` and press Return. Shandian picks up FFmpeg from `/opt/homebrew/bin` and `/usr/local/bin` automatically. If Terminal can’t find `brew`, on macOS 15 or later you can install the `.pkg` from the [official Homebrew release page](https://github.com/Homebrew/brew/releases/latest). Then reopen Terminal and run the command again. On macOS 14, ask your agent to help choose a compatible FFmpeg build.
 
@@ -223,7 +223,7 @@ In this Quark Drive example, select two files and click **Download with Shandian
 
 - **macOS "Unidentified developer" warning**: Confirm you downloaded the app from this project’s release page, then allow it once in **System Settings → Privacy & Security → Open Anyway**.
 - **Shandian cannot find FFmpeg or merge video and audio on Mac**. Shandian fetches components automatically; if that fails, see [video merging and parsing components](#mac-video-merging-and-parsing-components-ffmpeg--deno).
-- **If overseas sites or updates are unreachable**, choose a custom HTTP proxy under Settings → Downloads → Proxy and test the connection.
+- **If overseas sites or updates are unreachable**, choose a custom HTTP proxy under Settings → Advanced → Proxy and test the connection.
 - **Cannot control local Thunder**: Enable Shandian under **System Settings → Privacy & Security → Accessibility** (toggle off and on if already enabled).
 - **Change default save folders**: Configure separate folders for torrents, video sites, and other files under **Settings → General**.
 

@@ -268,9 +268,12 @@ async function main() {
   let url;
   try { url = new URL(tab?.url || ""); } catch (_) {}
   const host = url?.hostname || "";
-  const onVideoSite = VIDEO_SITES.some((d) => host === d || host.endsWith("." + d)) ||
+  const builtInSite = VIDEO_SITES.some((d) => host === d || host.endsWith("." + d)) ||
     (host === "movie.douban.com" && /^\/trailer\/\d+\/?$/.test(url.pathname));
   const isWebPage = url && ["http:", "https:"].includes(url.protocol);
+  const customPage = isWebPage && !builtInSite &&
+    (await chrome.runtime.sendMessage({ type: "customVideoSite", tabId: tab.id }).catch(() => null))?.custom === true;
+  const onVideoSite = builtInSite || customPage;
   const page = document.getElementById("page");
   let primaryMedia = null;
   if (host === "yuanbao.tencent.com") {
@@ -372,7 +375,10 @@ async function main() {
   } else {
     page.querySelector("#title").textContent = tab.title || tab.url;
     const btn = page.querySelector("#dl");
-    if (!onVideoSite) {
+    if (customPage) {
+      btn.textContent = T("下载这个视频");
+      page.querySelector("#hint").textContent = T("已匹配自定义网站，将优先解析当前网页。也可手动扫描其他媒体。");
+    } else if (!onVideoSite) {
       btn.textContent = T("下载当前音视频");
       page.querySelector("#hint").textContent = T("播放网页中的音频或视频后，点此直接下载；识别不到时可先开启下方侦测。");
     }
@@ -380,7 +386,7 @@ async function main() {
       btn.disabled = true; btn.textContent = T("正在交给闪电全能下载…");
       const r = await chrome.runtime.sendMessage(primaryMedia
         ? { type: "downloadMedia", tabId: tab.id, item: primaryMedia }
-        : { type: "downloadPage", tabId: tab.id, requireVideo: !onVideoSite });
+        : { type: "downloadPage", tabId: tab.id, requireVideo: !onVideoSite, customPage });
       btn.textContent = r?.ok ? T("已交给闪电全能下载") : (onVideoSite ? T("未能添加视频") : T("未能添加音视频"));
       page.querySelector("#hint").textContent = r?.ok ? T("在闪电全能下载里查看任务状态。") : r?.noVideo ? (onVideoSite ? T("没有找到可直接下载的视频，请先播放视频后重试。部分网站不支持此方式。") : T("没有找到正在播放的音视频。请先播放，或点击「侦测本页面音视频」后再试。")) : T("没能交给闪电全能下载，请确认应用已打开后重试。");
       if (!r?.ok) btn.disabled = false;
@@ -682,7 +688,7 @@ async function main() {
     try { captured = await chrome.runtime.sendMessage({ type: "captureStatus", tabId: tab.id }); capturing = !!captured?.active; } catch (_) {}
     capturedCount = captured?.items?.length || 0;
     setCaptureLabel();
-    if (capturing && capturedCount > 0) {
+    if (capturing && capturedCount > 0 && !customPage) {
       const ordered = [...captured.items].reverse();
       updateMainButtonForMedia(ordered, true);
       renderMediaItems(ordered, true);
