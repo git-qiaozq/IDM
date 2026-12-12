@@ -180,23 +180,22 @@ enum GitHubMirror {
 
     private static let cache = Cache()
 
-    private static func makeSession(timeout: TimeInterval, direct: Bool) -> URLSession {
-        let cfg = URLSessionConfiguration.ephemeral
+    private static func makeSession(for url: URL, timeout: TimeInterval) -> URLSession {
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = timeout
         cfg.timeoutIntervalForResource = timeout
-        if direct { cfg.connectionProxyDictionary = [:] }
         return URLSession(configuration: cfg)
     }
 
     // MARK: - 两轮测速
 
     /// 第一轮：发送 `Range: bytes=0-0`，只读响应头（不缓冲响应体），验证可用并返回文件总大小。
-    private static func probe(url raw: String, headers: [String: String], archive: Bool, timeout: TimeInterval, direct: Bool) async -> Int64? {
+    private static func probe(url raw: String, headers: [String: String], archive: Bool, timeout: TimeInterval) async -> Int64? {
         guard let url = URL(string: raw) else { return nil }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        let session = makeSession(timeout: timeout, direct: direct)
+        let session = makeSession(for: url, timeout: timeout)
         defer { session.finishTasksAndInvalidate() }
         guard let (bytes, resp) = try? await session.bytes(for: req),
               let http = resp as? HTTPURLResponse else { return nil }
@@ -220,12 +219,12 @@ enum GitHubMirror {
     }
 
     /// 第二轮：流式拉取至多 512 KB 实测真实吞吐速率（字节/秒），遇到忽略 Range 的站点也会在 512 KB 处硬停。
-    private static func sample(url raw: String, headers: [String: String], timeout: TimeInterval, direct: Bool) async -> Double {
+    private static func sample(url raw: String, headers: [String: String], timeout: TimeInterval) async -> Double {
         guard let url = URL(string: raw) else { return 0 }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue("bytes=0-\(sampleBytes - 1)", forHTTPHeaderField: "Range")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        let session = makeSession(timeout: timeout, direct: direct)
+        let session = makeSession(for: url, timeout: timeout)
         defer { session.finishTasksAndInvalidate() }
         let start = Date()
         guard let (bytes, resp) = try? await session.bytes(for: req),
@@ -267,7 +266,7 @@ enum GitHubMirror {
             if cached.found {
                 let url = candidateURL(mirror: cached.mirror, original: orig)
                 let h = cached.mirror != nil ? mirrorHeaders(headers) : headers
-                if await probe(url: url, headers: h, archive: archive, timeout: src.probeTimeout, direct: cached.mirror != nil) != nil {
+                if await probe(url: url, headers: h, archive: archive, timeout: src.probeTimeout) != nil {
                     return url
                 }
             }
@@ -279,9 +278,8 @@ enum GitHubMirror {
             for m in candidates {
                 let url = candidateURL(mirror: m, original: orig)
                 let h = m != nil ? mirrorHeaders(headers) : headers
-                let direct = m != nil
                 group.addTask {
-                    let size = await probe(url: url, headers: h, archive: archive, timeout: src.probeTimeout, direct: direct)
+                    let size = await probe(url: url, headers: h, archive: archive, timeout: src.probeTimeout)
                     return (m, size)
                 }
             }
@@ -306,9 +304,8 @@ enum GitHubMirror {
                 for item in ok {
                     let url = candidateURL(mirror: item.mirror, original: orig)
                     let h = item.mirror != nil ? mirrorHeaders(headers) : headers
-                    let direct = item.mirror != nil
                     group.addTask {
-                        let speed = await sample(url: url, headers: h, timeout: src.sampleTimeout, direct: direct)
+                        let speed = await sample(url: url, headers: h, timeout: src.sampleTimeout)
                         return (item.mirror, speed)
                     }
                 }

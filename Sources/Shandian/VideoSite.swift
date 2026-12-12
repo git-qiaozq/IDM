@@ -243,10 +243,9 @@ enum MediaRuntime {
 
     private static func downloadAndExtractDeno(from url: URL) async -> Bool {
         let fm = FileManager.default
-        let cfg = URLSessionConfiguration.ephemeral
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 20
         cfg.timeoutIntervalForResource = 120
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         guard let (zip, resp) = try? await session.download(from: url),
@@ -293,10 +292,9 @@ enum MediaRuntime {
 
     private static func downloadGunzip(from url: URL, to destination: URL, verifyArgs: [String]) async -> Bool {
         let fm = FileManager.default
-        let cfg = URLSessionConfiguration.ephemeral
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 20
         cfg.timeoutIntervalForResource = 120
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         guard let (gzFile, resp) = try? await session.download(from: url),
@@ -418,9 +416,7 @@ enum YtDlp {
             installedVersion.map { isOlder($0, than: version) } ?? true
         } ?? false
         guard embeddedIsNewer || Date().timeIntervalSince(modified) > 7 * 86400 else { return }
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
-        let session = URLSession(configuration: cfg)
+        let session = URLSession(configuration: LocalProxy.configuration(for: latestRelease))
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: latestRelease, timeoutInterval: 15)
         request.httpMethod = "HEAD"
@@ -440,10 +436,10 @@ enum YtDlp {
     /// 下载目录版、解压后整个换上；成功后删掉旧的单文件版，并空跑一次让系统先扫描完（否则第一条视频要多等 16 秒）
     private static func install(version: String) async {
         let fm = FileManager.default
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
         let download = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/download/\(version)/yt-dlp_macos.zip")!
-        guard let (zip, resp) = try? await URLSession(configuration: cfg).download(from: download),
+        let session = URLSession(configuration: LocalProxy.configuration(for: download))
+        defer { session.finishTasksAndInvalidate() }
+        guard let (zip, resp) = try? await session.download(from: download),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
         let staging = dir.deletingLastPathComponent().appendingPathComponent(".yt-dlp-new")
         try? fm.removeItem(at: staging)
@@ -532,10 +528,9 @@ final class VideoSiteRunner: @unchecked Sendable {
     /// 轻量探测 X 帖子是否真的包含视频或动图，同时顺手提取作者和正文作为可读标题。
     static func probeXTweet(id: String) async -> XTweetProbe? {
         guard let url = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(id)&token=a") else { return nil }
-        let cfg = URLSessionConfiguration.ephemeral
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 3
         cfg.timeoutIntervalForResource = 4
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary(for: url.absoluteString)
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         guard let (data, resp) = try? await session.data(from: url),
@@ -672,10 +667,9 @@ final class VideoSiteRunner: @unchecked Sendable {
 
     private static func checkYouTubeSubtitlesFast(videoID: String) async -> Bool? {
         guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)&hl=en") else { return nil }
-        let cfg = URLSessionConfiguration.ephemeral
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 4
         cfg.timeoutIntervalForResource = 5
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary(for: url.absoluteString)
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         var req = URLRequest(url: url)

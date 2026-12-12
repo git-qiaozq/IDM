@@ -107,7 +107,7 @@ final class UpdateChecker: ObservableObject {
         let url = URL(string: "https://github.com/chenmozhe008/shandian-download/releases/latest")!
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = "HEAD"
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        guard let (_, response) = try? await LocalProxy.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let finalURL = http.url else { return nil }
         return releaseFromPage(finalURL)
@@ -338,7 +338,7 @@ final class UpdateChecker: ObservableObject {
 
     private nonisolated static func download(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let delegate = DownloadDelegate(progress: progress)
-        let configuration = URLSessionConfiguration.ephemeral
+        let configuration = LocalProxy.configuration(for: url)
         configuration.timeoutIntervalForRequest = 30
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }

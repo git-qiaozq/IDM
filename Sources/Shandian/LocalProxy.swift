@@ -1,16 +1,8 @@
 import Foundation
+import Darwin
 
-/// 通用代理使用启动时探测到的系统设置。X 和 YouTube 任务通过 VideoProxy 单独选择代理。
-/// 什么走代理（10-28 用户定：电影一般在国内下，别一刀切走代理）：
-/// - 磁力 / 种子：一律直连。内核的全局代理关掉——开着时 BT 连其他用户也绕 Clash，
-///   10-28 实测《求救信号》全部连接走 7897、上传为 0，速度在几 KB 到 4 MB/s 间乱跳
-/// - HTTP 直链、视频网站：按域名判断，国内站直连，其余（YouTube、X、GitHub 等）单个任务走代理
+/// 只看请求的域名或 IP 字面量，不在本机预解析公网域名。BT 使用独立的内核设置。
 enum LocalProxy {
-    nonisolated(unsafe) static var host = "127.0.0.1"
-    nonisolated(unsafe) static var port = 7897
-    static var url: String { "http://\(host):\(port)" }
-    nonisolated(unsafe) static var isUp = true
-
     static func configuredHTTPEndpoint() -> (host: String, port: Int)? {
         let sys = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] ?? [:]
         for protocolName in ["HTTPS", "HTTP"] {
@@ -23,31 +15,16 @@ enum LocalProxy {
         return nil
     }
 
-    /// 读系统代理（优先 HTTPS 那一项），能连上、拿到任何 HTTP 回应就算可用
-    static func check() async {
-        guard let (h, p) = configuredHTTPEndpoint() else { isUp = false; return }
-        host = h; port = p
-        var req = URLRequest(url: URL(string: url)!)
-        req.timeoutInterval = 1.5
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = [:]
-        isUp = (try? await URLSession(configuration: cfg).data(for: req)) != nil
-    }
-
-    /// 给 URLSession 用的代理设置；Clash 没开时为空（直连）
-    static var sessionDictionary: [AnyHashable: Any] {
-        isUp ? ["HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port, "HTTPSEnable": 1, "HTTPSProxy": host, "HTTPSPort": port] : [:]
-    }
-
-    /// 国内站点：后缀命中就直连。没列到的境外站交给 Clash 规则再判断一次，国内 IP 仍会直连
+    /// 按域名后缀匹配，未收录的公网域名由代理客户端继续分流。
     static let domesticSuffixes = [
-        ".cn", "baidu.com", "bdstatic.com", "bcebos.com", "baidupcs.com", "aliyun.com", "aliyuncs.com", "alicdn.com", "aliyundrive.com", "alipan.com",
+        "cn", "xn--fiqs8s", "xn--fiqz9s", "baidu.com", "bdstatic.com", "bcebos.com", "baidupcs.com", "aliyun.com", "aliyuncs.com", "alicdn.com", "aliyundrive.com", "alipan.com",
         "quark.cn", "qq.com", "gtimg.com", "myqcloud.com", "tencent-cloud.com", "weiyun.com", "163.com", "126.net", "netease.com",
         "bilibili.com", "bilivideo.com", "bilivideo.cn", "hdslb.com", "b23.tv", "weibo.com", "sinaimg.cn", "sina.com",
         "douyin.com", "douyinvod.com", "douyincdn.com", "zjcdn.com", "amemv.com", "snssdk.com", "ixigua.com", "bytedance.com", "byteimg.com", "volces.com", "xiaohongshu.com", "xhscdn.com",
         "kuaishou.com", "kwaicdn.com", "kwimgs.com", "yximgs.com", "iqiyi.com", "youku.com", "mgtv.com", "sohu.com", "xunlei.com", "115.com", "123pan.com", "lanzou.com", "lanzoui.com",
         "huaweicloud.com", "myhuaweicloud.com", "ctyun.cn", "jd.com", "taobao.com", "tmall.com", "zhihu.com", "csdn.net", "gitee.com",
-        "dytt89.com", "btsj6.com",
+        "dytt89.com", "btsj6.com", "douban.com", "doubanio.com", "xinpianchang.com", "xinpianchangstatic.com",
+        "deepseek.com", "volcengine.com", "feishu.net", "feishucdn.com", "bytecdn.com", "ucweb.com", "tencent.com",
     ]
 
     /// 请求根本没连上（不是服务器拒绝）：境外服务多半是当前网络访问不到
@@ -57,31 +34,68 @@ enum LocalProxy {
                 .secureConnectionFailed, .notConnectedToInternet].contains(error.code)
     }
 
-    /// 这个链接要不要走代理（Clash 没开时一律不走）
-    static func needed(for link: String) -> Bool { isUp && isOverseas(link) }
+    private static let localSuffixes = ["localhost", "local", "localdomain", "lan", "internal", "home.arpa", "corp", "intranet"]
 
-    /// 不在国内名单里的站。连不上时靠它决定要不要提示科学上网
+    private static func localIPv4(_ a: UInt8, _ b: UInt8) -> Bool {
+        a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && (64...127).contains(b))
+            || (a == 169 && b == 254) || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+    }
+
+    /// 先识别数字地址，避免把 10.example.org 一类公网域名误判为内网。
+    private static func isLocal(_ host: String) -> Bool {
+        var v4 = in_addr()
+        if inet_aton(host, &v4) == 1 {
+            return withUnsafeBytes(of: v4) { localIPv4($0[0], $0[1]) }
+        }
+        if host.contains(":") {
+            let ip = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).prefix { $0 != "%" }
+            var v6 = in6_addr()
+            guard inet_pton(AF_INET6, String(ip), &v6) == 1 else { return true }
+            return withUnsafeBytes(of: v6) { b in
+                if b.prefix(10).allSatisfy({ $0 == 0 }) && b[10] == 255 && b[11] == 255 {
+                    return localIPv4(b[12], b[13])
+                }
+                return b.prefix(12).allSatisfy { $0 == 0 } || b[0] & 0xfe == 0xfc
+                    || (b[0] == 0xfe && b[1] & 0xc0 == 0x80) || b[0] == 0xff
+            }
+        }
+        return !host.contains(".") || localSuffixes.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// 已知国内站、内网和非网页协议不走显式代理，其他公网地址交给代理的规则继续分流。
     static func isOverseas(_ link: String) -> Bool {
-        guard let host = URL(string: link)?.host?.lowercased() else { return false }
-        if host == "localhost" || host.hasPrefix("127.") || host.hasPrefix("192.168.") || host.hasPrefix("10.") { return false }
-        return !domesticSuffixes.contains { host == $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) || host.hasSuffix($0.hasPrefix(".") ? $0 : "." + $0) }
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", var host = url.host?.lowercased() else { return false }
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty, !isLocal(host) else { return false }
+        return !domesticSuffixes.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
-    /// 给内核单个任务的代理设置
-    static func engineRequest(for link: String) -> [String: Any] {
-        if let proxy = VideoProxy.route(for: link) { return proxy.engineRequest }
-        return needed(for: link) ? ["mode": "custom", "scheme": "http", "host": "\(host):\(port)", "usr": "", "pwd": ""] : ["mode": "none"]
+    /// 非 HTTP 任务不带代理字段，避免影响下载内核共享的 BT 客户端。
+    static func engineRequest(for link: String, defaults: UserDefaults = .standard) -> [String: Any]? {
+        guard let scheme = URL(string: link)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return ProxyRoute.resolve(for: link, defaults: defaults).engineRequest
     }
 
-    /// 给 yt-dlp 的参数
     static func ytdlpArguments(for link: String) -> [String] {
-        if let proxy = VideoProxy.route(for: link) { return proxy.arguments }
-        return needed(for: link) ? ["--proxy", url] : []
+        ProxyRoute.resolve(for: link).arguments
     }
 
-    /// 给 URLSession 的代理设置（按链接判断）
     static func sessionDictionary(for link: String) -> [AnyHashable: Any] {
-        if let proxy = VideoProxy.route(for: link) { return proxy.sessionDictionary }
-        return needed(for: link) ? sessionDictionary : [:]
+        ProxyRoute.resolve(for: link).sessionDictionary
+    }
+
+    static func configuration(for url: URL?) -> URLSessionConfiguration {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.connectionProxyDictionary = sessionDictionary(for: url?.absoluteString ?? "")
+        return cfg
+    }
+
+    static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let session = URLSession(configuration: configuration(for: request.url))
+        defer { session.finishTasksAndInvalidate() }
+        return try await session.data(for: request)
     }
 }

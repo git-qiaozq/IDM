@@ -1414,9 +1414,7 @@ enum SubtitlePolisher {
         }
         applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model)
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        let cfg = URLSessionConfiguration.ephemeral
-        if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
-        let session = URLSession(configuration: cfg)
+        let session = URLSession(configuration: LocalProxy.configuration(for: url))
         defer { session.finishTasksAndInvalidate() }
         guard let (data, response) = try? await session.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200,
@@ -1654,9 +1652,7 @@ enum SubtitlePolisher {
         }
         applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model)
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        let cfg = URLSessionConfiguration.ephemeral
-        if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
-        let session = URLSession(configuration: cfg)
+        let session = URLSession(configuration: LocalProxy.configuration(for: url))
         defer { session.finishTasksAndInvalidate() }
         do {
             var data = Data()
@@ -1777,9 +1773,7 @@ enum SubtitlePolisher {
         if config.provider.needsAPIKey && config.provider != .custom && key.isEmpty {
             return (false, [], L("请先粘贴 API 密钥"))
         }
-        let cfg = URLSessionConfiguration.ephemeral
-        if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
-        let session = URLSession(configuration: cfg)
+        let session = URLSession(configuration: LocalProxy.configuration(for: modelsURL))
         defer { session.finishTasksAndInvalidate() }
 
         var req = URLRequest(url: modelsURL, timeoutInterval: 12)
@@ -2035,9 +2029,7 @@ enum SubtitlePolisher {
                     }
                     applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model)
                     req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-                    let cfg = URLSessionConfiguration.ephemeral
-                    if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
-                    let session = URLSession(configuration: cfg)
+                    let session = URLSession(configuration: LocalProxy.configuration(for: url))
                     defer { session.finishTasksAndInvalidate() }
                     guard let (data, response) = try? await session.data(for: req),
                           (response as? HTTPURLResponse)?.statusCode == 200,
@@ -2117,9 +2109,7 @@ enum SubtitlePolisher {
             if config.provider == .deepseek { payload["thinking"] = ["type": "disabled"] }
         }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        let cfg = URLSessionConfiguration.ephemeral
-        if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
-        let session = URLSession(configuration: cfg)
+        let session = URLSession(configuration: LocalProxy.configuration(for: url))
         defer { session.finishTasksAndInvalidate() }
         guard let (data, response) = try? await session.data(for: req),
               (response as? HTTPURLResponse)?.statusCode == 200,

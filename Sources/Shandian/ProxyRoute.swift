@@ -1,31 +1,25 @@
 import Foundation
 
-/// X 和 YouTube 的页面、接口与媒体使用同一策略。其他链接返回 nil，保留原有分流。
-enum VideoProxy: Equatable, Sendable {
+/// 每次发起请求时读取当前代理。沿用原有偏好键，升级后无需重新设置。
+enum ProxyRoute: Equatable, Sendable {
     enum Mode: String { case system, custom, direct }
     static let modeKey = "videoProxy.mode"
     static let addressKey = "videoProxy.address"
-    private static let local = VideoProxy.http(host: "127.0.0.1", port: 7890)
+    private static let local = ProxyRoute.http(host: "127.0.0.1", port: 7890)
     static let defaultAddress = local.address!
 
     case automatic
     case direct
     case http(host: String, port: Int)
 
-    private static let domains = [
-        "x.com", "twitter.com", "twimg.com", "t.co",
-        "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com",
-        "googlevideo.com", "youtubei.googleapis.com", "youtube.googleapis.com",
-    ]
+    static func mode(in defaults: UserDefaults = .standard) -> Mode {
+        Mode(rawValue: defaults.string(forKey: modeKey) ?? "") ?? .system
+    }
 
-    static func route(for link: String, defaults: UserDefaults = .standard,
-                      system: () -> (host: String, port: Int)? = LocalProxy.configuredHTTPEndpoint) -> Self? {
-        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http", var host = url.host?.lowercased() else { return nil }
-        if host.hasSuffix(".") { host.removeLast() }
-        guard domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
-
-        switch Mode(rawValue: defaults.string(forKey: modeKey) ?? "") ?? .system {
+    static func resolve(for link: String, defaults: UserDefaults = .standard,
+                        system: () -> (host: String, port: Int)? = LocalProxy.configuredHTTPEndpoint) -> Self {
+        guard LocalProxy.isOverseas(link) else { return .direct }
+        switch mode(in: defaults) {
         case .system:
             guard let endpoint = system() else { return .automatic }
             return .http(host: endpoint.host, port: endpoint.port)

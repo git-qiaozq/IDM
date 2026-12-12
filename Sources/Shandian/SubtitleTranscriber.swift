@@ -106,7 +106,7 @@ enum SubtitleTranscriber {
             var req = URLRequest(url: url, timeoutInterval: 60)
             req.setValue("ShandianDownload", forHTTPHeaderField: "User-Agent")
             if resumeOffset > 0 { req.setValue("bytes=\(resumeOffset)-", forHTTPHeaderField: "Range") }
-            let cfg = URLSessionConfiguration.ephemeral
+            let cfg = LocalProxy.configuration(for: url)
             cfg.timeoutIntervalForResource = 1800
             let session = URLSession(configuration: cfg)
             defer { session.finishTasksAndInvalidate() }

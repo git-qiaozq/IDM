@@ -642,7 +642,7 @@ final class DownloadStore: ObservableObject {
     func offerRescue(_ item: Item) {
         let alert = NSAlert()
         alert.messageText = L("这条任务下不动了")
-        alert.informativeText = L("这个资源在 BT 网络里几乎没人分享，可以换一条路接着下：\n\n迅雷：用本机的迅雷接着下，下完回到原来的保存位置。走本机直连，不消耗代理流量。\n\nPikPak 云盘：由它的服务器先下好，再取回本机，用完自动清理。取回走系统代理，会消耗代理流量；免费账号每天约 3 次，需要科学上网。")
+        alert.informativeText = L("这个资源在 BT 网络里几乎没人分享，可以换一条路接着下：\n\n迅雷：用本机的迅雷接着下，下完回到原来的保存位置。走本机直连，不消耗代理流量。\n\nPikPak 云盘：由它的服务器先下好，再取回本机，用完自动清理。取回时会按当前代理设置连接，会消耗代理流量；免费账号每天约 3 次，需要科学上网。")
         alert.addButton(withTitle: ThunderBridge.installed ? L("用迅雷下载") : L("去安装迅雷"))
         alert.addButton(withTitle: L("登录 PikPak"))
         alert.addButton(withTitle: L("先不用"))
@@ -698,8 +698,8 @@ final class DownloadStore: ObservableObject {
         let subject = batch.count == 1 ? String(localized: "「\(batch[0].title)」") : L("这些任务")
         var lines = [String(localized: "\(subject)在 BT 网络里几乎没人分享。PikPak 的服务器会先把它下到云端，再取回本机。")]
         var traffic = total > 0
-            ? String(localized: "取回这段走系统代理，约 \(total.bytesText) 会算在你的代理流量里。")
-            : L("取回这段走系统代理，会消耗你的代理流量。")
+            ? String(localized: "取回时会按当前代理设置连接，约 \(total.bytesText) 会算在你的代理流量里。")
+            : L("取回时会按当前代理设置连接，会消耗你的代理流量。")
         if let used { traffic += String(localized: " 免费账号每天约 \(PikPak.freeDailyOfflines) 次离线，今天已用 \(used) 次。") }
         lines.append(traffic)
         lines.append(ThunderBridge.installed
@@ -743,7 +743,7 @@ final class DownloadStore: ObservableObject {
         let alert = NSAlert()
         alert.messageText = L("用云盘离线会消耗代理流量")
         let size = item.total > 0 ? String(localized: "这条约 \(item.total.bytesText)，") : ""
-        alert.informativeText = String(localized: "PikPak 先把资源下到云端，再取回本机。取回这段走系统代理，\(size)流量会算在你的代理流量里。\n\n免费账号每天约 \(PikPak.freeDailyOfflines) 次离线。装了迅雷的话，走迅雷不花代理流量。")
+        alert.informativeText = String(localized: "PikPak 先把资源下到云端，再取回本机。取回时会按当前代理设置连接，\(size)流量会算在你的代理流量里。\n\n免费账号每天约 \(PikPak.freeDailyOfflines) 次离线。装了迅雷的话，走迅雷不花代理流量。")
         let check = NSButton(checkboxWithTitle: L("以后不再提示"), target: nil, action: nil)
         check.state = .off
         check.sizeToFit()
@@ -788,7 +788,7 @@ final class DownloadStore: ObservableObject {
     }
 
     /// 下不动之后走哪条路。迅雷优先——它走本机直连，不花代理流量、也不占云盘的免费次数；
-    /// 云盘要把文件经系统代理取回，这段流量算在用户头上，所以必须先问（11-06 用户定）
+    /// 云盘要把文件按当前代理设置取回，这段流量算在用户头上，所以必须先问（11-06 用户定）
     enum RescueRoute: Equatable {
         case thunder    // 直接交给迅雷
         case askCloud   // 先问一句「要消耗代理流量，转吗」
@@ -1022,7 +1022,6 @@ final class DownloadStore: ObservableObject {
     private func startEngine() async {
         engineState = .starting
         engineSettled = false
-        await LocalProxy.check()
         // App 带了新内核而旧内核还在跑：暂停→记下在下的→停旧的→换新的（start 里装）→续上
         if host.bundledEngineIsNewer, await host.client.isAlive() {
             let tasks = (try? await host.client.tasks()) ?? []
@@ -1253,7 +1252,7 @@ final class DownloadStore: ObservableObject {
                     thunderTried.insert(i.linkKey)
                     Task { @MainActor in self.handToThunder(it, promptIfMissing: false) }
                 case .askCloud:
-                    // 云盘要把文件经系统代理取回，流量算在用户头上：先问，不自动转
+                    // 云盘要把文件按当前代理设置取回，流量算在用户头上：先问，不自动转
                     Task { @MainActor in self.queueCloudConsent(it) }
                 case .suggest:
                     guard !rescuePrompted.contains(i.linkKey) else { break }

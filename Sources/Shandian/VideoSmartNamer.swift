@@ -121,10 +121,9 @@ enum VideoSmartNamer {
         SubtitlePolisher.applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model)
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
-        let cfg = URLSessionConfiguration.ephemeral
+        let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 10
         cfg.timeoutIntervalForResource = 10
-        if config.usesLocalEndpoint { cfg.connectionProxyDictionary = [:] }
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
 

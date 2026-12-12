@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import Network
 
 /// 用 PikPak 官方网页登录：密码只在 PikPak 自己的网页里输，闪电全能下载不经手。
 /// 登录后读网页存的 credentials_<client_id> 和 deviceid，交给 PikPak.adoptWebSession，然后删掉网页里的那份——
@@ -59,6 +60,17 @@ private struct PikPakWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        // 登录页使用独立的数据存储，避免影响国内网盘和其他 WebView。
+        if ProxyRoute.mode() == .custom,
+           case let .http(host, port) = ProxyRoute.resolve(for: "https://mypikpak.com"),
+           let proxyPort = NWEndpoint.Port(rawValue: UInt16(port)) {
+            let server = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: proxyPort)
+            var proxy = ProxyConfiguration(httpCONNECTProxy: server)
+            proxy.allowFailover = false
+            let store = WKWebsiteDataStore.nonPersistent()
+            store.proxyConfigurations = [proxy]
+            cfg.websiteDataStore = store
+        }
         cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
         // 网页脚本运行前先删掉旧的登录信息：网页总从未登录开始，不会拿旧 token 去刷新、也不会被当成新登录读回来
         cfg.userContentController.addUserScript(WKUserScript(source: Self.clearOnce, injectionTime: .atDocumentStart, forMainFrameOnly: true))

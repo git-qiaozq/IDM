@@ -1,6 +1,6 @@
 import Foundation
 
-/// 读 GitHub 接口：先按系统设置走（可能经代理）；失败或被限流时直连再试一次。
+/// 跟随系统时保留原有直连重试。自定义代理离线时不再切换出口。
 /// 遇到 403/429 限流时记录退避截止时间，避免限流窗口内重复请求。
 enum GitHubAPI {
     private actor RateLimitGate {
@@ -35,6 +35,11 @@ enum GitHubAPI {
     static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let isAPI = request.url?.host?.lowercased() == "api.github.com"
         if isAPI, await gate.isLimited() { throw RateLimitedError() }
+        if ProxyRoute.mode() != .system {
+            let result = try await LocalProxy.data(for: request)
+            if isAPI, let http = result.1 as? HTTPURLResponse { await gate.record(response: http) }
+            return result
+        }
         var firstError: Error?
         do {
             let result = try await URLSession.shared.data(for: request)
@@ -45,7 +50,7 @@ enum GitHubAPI {
             }
         } catch { firstError = error }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.connectionProxyDictionary = [:]
+        configuration.connectionProxyDictionary = ProxyRoute.direct.sessionDictionary
         let direct = URLSession(configuration: configuration)
         defer { direct.finishTasksAndInvalidate() }
         do {

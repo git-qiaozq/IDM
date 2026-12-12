@@ -628,7 +628,7 @@
 "测试连接" = "Test connection";
 "请输入主机名或 IP 和端口，例如 127.0.0.1:7890。端口范围为 1 到 65535。" = "Enter a host and port, such as 127.0.0.1:7890. Use a port from 1 to 65535.";
 "保存后对新请求生效，正在下载的任务保持原连接。" = "Saving applies to new requests. Active downloads keep their connection.";
-"仅用于 X 和 YouTube 的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。" = "Applies only to videos, subtitles and thumbnails on X and YouTube. You can use the Clash mixed port with the system proxy off.";
+"境外网站使用此代理。已识别的国内网站、局域网地址和 BT 任务不使用此代理。" = "Use this proxy for overseas sites. Known mainland Chinese sites, local addresses and BitTorrent tasks bypass it.";
 "下载器不指定代理服务器。已开启的 TUN 仍会按系统路由接管连接。" = "The downloader uses no explicit proxy. A running TUN can still route these connections.";
 "连接成功" = "Connected";
 "连接失败" = "Connection failed";
@@ -974,7 +974,7 @@
 "浏览器扩展一键接管" = "One-Click Browser Extension";
 "在视频页和网盘分享页直接点击下载，支持网页音视频嗅探和动态导出链接接管。" = "Click directly on video and cloud share pages to download, with page media sniffing and dynamic export interception.";
 "海外连接与镜像加速" = "Proxy & Mirror Acceleration";
-"自动跟随本机代理访问海外站点；GitHub 与 Hugging Face 公开文件支持自动测速加速。" = "Follows your system proxy for overseas sites, with automatic mirror speed-testing for GitHub and Hugging Face files.";
+"境外网站可使用自定义代理或跟随系统。GitHub 与 Hugging Face 公开文件支持自动测速加速。" = "Use a custom or system proxy for overseas sites. Compare mirror speeds for public GitHub and Hugging Face files.";
 "完全开源，干净无广告" = "Open Source & Ad-Free";
 "基于 GPL-3.0 开源，内置定制版 Gopeed 内核与 yt-dlp；支持通过 MCP 接入 AI 助手。" = "Open-sourced under GPL-3.0 with custom Gopeed engine and yt-dlp; supports AI assistants via MCP.";
 "磁力 / 种子" = "Magnet / Torrent";

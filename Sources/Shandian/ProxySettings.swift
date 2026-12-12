@@ -1,20 +1,20 @@
 import SwiftUI
 
-struct VideoProxySettings: View {
-    @AppStorage(VideoProxy.modeKey) private var mode = VideoProxy.Mode.system
-    @AppStorage(VideoProxy.addressKey) private var address = VideoProxy.defaultAddress
+struct ProxySettings: View {
+    @AppStorage(ProxyRoute.modeKey) private var mode = ProxyRoute.Mode.system
+    @AppStorage(ProxyRoute.addressKey) private var address = ProxyRoute.defaultAddress
     @State private var draft: String?
     @State private var testing = false
-    @State private var result: (x: Bool, youtube: Bool)?
+    @State private var result: (x: Bool, youtube: Bool, github: Bool)?
 
-    private var proxy: VideoProxy? { VideoProxy.parse(draft ?? address) }
+    private var proxy: ProxyRoute? { ProxyRoute.parse(draft ?? address) }
 
     var body: some View {
         Section("代理") {
             Picker("连接方式", selection: $mode) {
-                Text("跟随系统").tag(VideoProxy.Mode.system)
-                Text("自定义 HTTP 代理").tag(VideoProxy.Mode.custom)
-                Text("不使用显式代理").tag(VideoProxy.Mode.direct)
+                Text("跟随系统").tag(ProxyRoute.Mode.system)
+                Text("自定义 HTTP 代理").tag(ProxyRoute.Mode.custom)
+                Text("不使用显式代理").tag(ProxyRoute.Mode.direct)
             }
             .disabled(testing)
             .onChange(of: mode) { draft = nil; result = nil }
@@ -24,7 +24,7 @@ struct VideoProxySettings: View {
                     TextField("代理地址", text: Binding(
                         get: { draft ?? address },
                         set: { draft = $0; result = nil }
-                    ), prompt: Text(verbatim: VideoProxy.defaultAddress))
+                    ), prompt: Text(verbatim: ProxyRoute.defaultAddress))
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { save() }
 
@@ -46,9 +46,10 @@ struct VideoProxySettings: View {
                     HStack(spacing: 20) {
                         status("X", ok: result.x)
                         status("YouTube", ok: result.youtube)
+                        status("GitHub", ok: result.github)
                     }
                 } else {
-                    Text("仅用于 X 和 YouTube 的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。")
+                    Text("境外网站使用此代理。已识别的国内网站、局域网地址和 BT 任务不使用此代理。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if mode == .direct {
@@ -78,7 +79,8 @@ struct VideoProxySettings: View {
         Task {
             async let x = proxy.canReach(URL(string: "https://x.com/")!)
             async let youtube = proxy.canReach(URL(string: "https://www.youtube.com/")!)
-            result = await (x, youtube)
+            async let github = proxy.canReach(URL(string: "https://github.com/")!)
+            result = await (x, youtube, github)
             testing = false
         }
     }

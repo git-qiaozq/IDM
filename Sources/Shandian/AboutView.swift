@@ -182,7 +182,7 @@ private struct IntroPage: View {
         ("captions.bubble.fill", L("AI 双语字幕翻译"), L("外语视频可自动生成中英双语字幕，支持本机免费模型或云端服务；无字幕视频也可本地转写。")),
         ("cloud.fill", L("网盘与磁力全速直下"), L("百度、阿里、夸克网盘分享直接解析；自动优化 BT/磁力连接，冷门资源可转交迅雷或云盘加速。")),
         ("doc.zipper", L("网页音效与文档打包"), L("自动嗅探网页里的音效和音视频素材；飞书、轻雀文档里的视频也能一键打包下载。")),
-        ("globe", L("海外连接与镜像加速"), L("自动跟随本机代理访问海外站点；GitHub 与 Hugging Face 公开文件支持自动测速加速。")),
+        ("globe", L("海外连接与镜像加速"), L("境外网站可使用自定义代理或跟随系统。GitHub 与 Hugging Face 公开文件支持自动测速加速。")),
         ("checkmark.seal.fill", L("完全开源，免费无广告"), L("基于 GPL-3.0 开源，内置定制版 Gopeed 内核与 yt-dlp，支持浏览器扩展一键接管与 MCP 接入。")),
     ]
     private let notes: [(String, String)] = [

@@ -322,7 +322,7 @@ private final class ArchiveTransfer: NSObject, URLSessionDownloadDelegate, @unch
     func download(_ request: URLRequest) async throws -> (URL, URLResponse) {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+                let session = URLSession(configuration: LocalProxy.configuration(for: request.url), delegate: self, delegateQueue: nil)
                 let transfer = session.downloadTask(with: request)
                 lock.withLock {
                     completion = continuation

@@ -325,6 +325,27 @@ final class Gateway: @unchecked Sendable {
             return (200, json(["code": 0, "msg": "", "data": "shandian-" + UUID().uuidString]))
         }
         guard let store else { return (502, Data()) }
-        return await store.forwardToEngine(method: r.method, path: r.path, body: r.body)
+        let body = Self.routedEngineBody(method: r.method, path: path, body: r.body)
+        return await store.forwardToEngine(method: r.method, path: r.path, body: body)
+    }
+
+    /// 扩展直接调用解析、批量添加或换地址接口时，也按每个目标网址单独分流。
+    static func routedEngineBody(method: String, path: String, body: Data, defaults: UserDefaults = .standard) -> Data {
+        guard (method == "POST" && ["/api/v1/resolve", "/api/v1/tasks/batch"].contains(path))
+                || (method == "PATCH" && path.hasPrefix("/api/v1/tasks/")),
+              var payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return body }
+        func apply(_ item: [String: Any]) -> [String: Any] {
+            guard var request = item["req"] as? [String: Any], let url = request["url"] as? String else { return item }
+            request["proxy"] = LocalProxy.engineRequest(for: url, defaults: defaults)
+            var routed = item
+            routed["req"] = request
+            return routed
+        }
+        if let batch = payload["reqs"] as? [[String: Any]] {
+            payload["reqs"] = batch.map(apply)
+        } else {
+            payload = apply(payload)
+        }
+        return (try? JSONSerialization.data(withJSONObject: payload)) ?? body
     }
 }

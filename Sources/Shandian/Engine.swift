@@ -136,8 +136,8 @@ final class EngineClient: @unchecked Sendable {
     func resolve(url: String, headers: [String: String] = [:]) async throws -> ResolvedResource {
         struct R: Decodable { struct Res: Decodable { var name: String?; var files: [EngineTask.Meta.File]? }; var res: Res }
         var req: [String: Any] = ["url": url]
-        let http = url.lowercased().hasPrefix("http")
-        if http { req["proxy"] = LocalProxy.engineRequest(for: url) }
+        req["proxy"] = LocalProxy.engineRequest(for: url)
+        let http = req["proxy"] != nil
         if !headers.isEmpty { req["extra"] = ["header": headers] }
         guard let r: R = try await call("POST", http ? "resolve?probe=1" : "resolve", body: ["req": req], timeout: 300) else {
             throw EngineError.server(L("解析失败"))
@@ -155,10 +155,8 @@ final class EngineClient: @unchecked Sendable {
         if let name, !name.isEmpty { opts["name"] = name }
         if verifyExisting { opts["extra"] = ["shandianVerifyExisting": true] }
         var req: [String: Any] = ["url": url]
-        // 磁力 / 种子不设：内核全局代理已关，BT 直连；国内加速站也不走系统代理
-        if url.lowercased().hasPrefix("http") {
-            req["proxy"] = GitHubMirror.split(url) != nil ? ["enable": false] : LocalProxy.engineRequest(for: url)
-        }
+        // 只给网页任务设置代理。镜像按实际下载域名分流，磁力和种子不带代理字段。
+        req["proxy"] = LocalProxy.engineRequest(for: url)
         if !headers.isEmpty { req["extra"] = ["header": headers] }  // 网盘直链要带浏览器的 Cookie、UA、Referer
         let id: String? = try await call("POST", "tasks", body: ["req": req, "opts": opts])
         return try Self.validateTaskID(id)
@@ -191,9 +189,7 @@ final class EngineClient: @unchecked Sendable {
     /// 更新 HTTP 任务下载地址与请求头（加速站失败换站续传用，保留已下载进度）
     func patchRequest(id: String, url: String, headers: [String: String] = [:]) async throws {
         var req: [String: Any] = ["url": url]
-        if url.lowercased().hasPrefix("http") {
-            req["proxy"] = GitHubMirror.split(url) != nil ? ["enable": false] : LocalProxy.engineRequest(for: url)
-        }
+        req["proxy"] = LocalProxy.engineRequest(for: url)
         if !headers.isEmpty { req["extra"] = ["header": headers] }
         let _: String? = try await call("PATCH", "tasks/\(id)", body: ["req": req])
     }
@@ -344,7 +340,7 @@ extension EngineClient {
         extra["shandianDownloadLimit"] = Prefs.downloadLimit
         cfg["extra"] = extra
         // 全局代理关：开着时 BT 连接也走 Clash（见 LocalProxy 说明）；HTTP 任务各自带代理设置
-        cfg["proxy"] = ["enable": false, "system": false, "scheme": "http", "host": "\(LocalProxy.host):\(LocalProxy.port)", "usr": "", "pwd": ""]
+        cfg["proxy"] = ["enable": false, "system": false, "scheme": "http", "host": "", "usr": "", "pwd": ""]
         var proto = cfg["protocolConfig"] as? [String: Any] ?? [:]
         var http = proto["http"] as? [String: Any] ?? [:]; http["connections"] = 8
         // 不冒充浏览器：Go 的 TLS 握手配 Chrome UA 会被识别为伪装爬虫 403（10-27 中科大实测，内核默认 Chrome 116 / 改 141 都 403，
@@ -369,12 +365,9 @@ extension EngineClient {
         let sources = ["https://cf.trackerslist.com/best.txt",
                        "https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt"]
         var out: [String] = []
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary  // jsDelivr 在国内时好时坏，有代理就走代理
-        cfg.timeoutIntervalForRequest = 15
-        let session = URLSession(configuration: cfg)
         for s in sources {
-            guard let (data, _) = try? await session.data(from: URL(string: s)!),
+            let request = URLRequest(url: URL(string: s)!, timeoutInterval: 15)
+            guard let (data, _) = try? await LocalProxy.data(for: request),
                   let text = String(data: data, encoding: .utf8) else { continue }
             for line in text.split(whereSeparator: \.isNewline) {
                 let t = line.trimmingCharacters(in: .whitespaces)

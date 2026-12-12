@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.94 · 2026-12-12（开发版）
+
+- The custom proxy now covers all overseas sites. Known mainland Chinese sites, local addresses and BitTorrent tasks keep their existing connections.
+- The proxy connection test now checks GitHub alongside X and YouTube.
+
 ## 0.22.93 · 2026-12-12（开发版）
 
 - The section in Download settings is now called “Proxy”. Its description lists the supported sites.

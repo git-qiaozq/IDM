@@ -143,7 +143,7 @@ struct PosterHit: Decodable { var id: String?; var img: String?; var type: Strin
                       let imgURL = URL(string: src) else { continue }
                 var ir = URLRequest(url: imgURL, timeoutInterval: 15)
                 ir.setValue("https://movie.douban.com/", forHTTPHeaderField: "Referer")   // 豆瓣图片要带来源页
-                guard let (img, resp) = try? await URLSession.shared.data(for: ir),
+                guard let (img, resp) = try? await LocalProxy.data(for: ir),
                       (resp as? HTTPURLResponse)?.statusCode == 200, let image = NSImage(data: img) else { continue }
                 try? img.write(to: out)
                 // 记下这张海报对的是哪个片名：下次片名变了要重查，旧版本按年份错配的海报也不会再被当成有效
@@ -209,17 +209,7 @@ struct PosterHit: Decodable { var id: String?; var img: String?; var type: Strin
         let out = dir.appendingPathComponent("\(id).jpg")
         Task.detached {
             var img: NSImage?
-            let proxy = VideoProxy.route(for: u.absoluteString)
-            let session: URLSession
-            if let proxy {
-                let config = URLSessionConfiguration.ephemeral
-                config.connectionProxyDictionary = proxy.sessionDictionary
-                session = URLSession(configuration: config)
-            } else {
-                session = .shared
-            }
-            defer { if proxy != nil { session.finishTasksAndInvalidate() } }
-            if let (data, _) = try? await session.data(from: u), let src = NSImage(data: data),
+            if let (data, _) = try? await LocalProxy.data(for: URLRequest(url: u)), let src = NSImage(data: data),
                let tiff = src.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) {
                 try? jpg.write(to: out); img = src
