@@ -94,8 +94,17 @@ enum LegacyMigration {
     }
 
     /// 旧版正常退出时会暂停下载但留下后台内核。只通知旧目录内的内核正常关闭，不按进程名批量退出。
-    private static func stopPreviousEngine(_ executable: URL) throws {
-        let expected = executable.standardizedFileURL.path
+    static func stopPreviousEngine(_ executable: URL) throws {
+        var attributes = stat()
+        if lstat(executable.path, &attributes) != 0 {
+            if errno == ENOENT { return }
+            throw Failure.busy
+        }
+        // proc_pidpath 返回物理路径，Foundation 可能把 /private/var 简写成 /var。
+        guard attributes.st_mode & S_IFMT == S_IFREG, attributes.st_uid == geteuid(),
+              let physical = realpath(executable.path, nil) else { throw Failure.occupied }
+        defer { free(physical) }
+        let expected = String(cString: physical)
         func matches(_ pid: pid_t) -> Bool {
             var bytes = [UInt8](repeating: 0, count: 4096)
             let length = proc_pidpath(pid, &bytes, 4096)
@@ -108,7 +117,10 @@ enum LegacyMigration {
         guard count > 0 else { throw Failure.busy }
         for pid in pids.prefix(Int(count)) where pid > 1 && matches(pid) {
             guard kill(pid, SIGTERM) == 0 || errno == ESRCH else { throw Failure.busy }
-            for _ in 0..<100 where matches(pid) { Thread.sleep(forTimeInterval: 0.05) }
+            for _ in 0..<100 {
+                if !matches(pid) { break }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
             guard !matches(pid) else { throw Failure.busy }
         }
     }

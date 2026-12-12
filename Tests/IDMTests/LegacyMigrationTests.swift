@@ -131,6 +131,81 @@ struct LegacyMigrationTests {
         }
     }
 
+    @Test func legacyEngineSymlinkIsNotFollowed() throws {
+        try withFolders { old, _ in
+            let file = old.appendingPathComponent("gopeed")
+            let unrelated = old.appendingPathComponent("unrelated")
+            try Data().write(to: unrelated)
+            try FileManager.default.createSymbolicLink(at: file, withDestinationURL: unrelated)
+            #expect(throws: LegacyMigration.Failure.occupied) {
+                try LegacyMigration.stopPreviousEngine(file)
+            }
+        }
+    }
+
+    @Test func stopOnlyTheExactPreviousEngine() throws {
+        try withFolders { old, target in
+            let fm = FileManager.default
+            // 使用自己编译的空闲进程，避免系统二进制复制到临时目录后签名失效。
+            let stub = old.appendingPathComponent("stub")
+            let code = old.appendingPathComponent("stub.c")
+            try "#include <unistd.h>\nint main(void) { sleep(15); return 0; }\n".write(to: code, atomically: true, encoding: .utf8)
+            let compiler = Process()
+            compiler.executableURL = URL(fileURLWithPath: "/usr/bin/clang")
+            compiler.arguments = [code.path, "-o", stub.path]
+            try compiler.run()
+            compiler.waitUntilExit()
+            try #require(compiler.terminationStatus == 0)
+            func start(_ root: URL) throws -> Process {
+                let dir = root.appendingPathComponent("engine")
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let executable = dir.appendingPathComponent("gopeed")
+                try fm.copyItem(at: stub, to: executable)
+                let proc = Process()
+                proc.executableURL = executable
+                try proc.run()
+                return proc
+            }
+            let previous = try start(old)
+            defer { if previous.isRunning { previous.terminate() } }
+            let other = try start(target)
+            defer { if other.isRunning { other.terminate() } }
+            try LegacyMigration.stopPreviousEngine(old.appendingPathComponent("engine/gopeed"))
+            previous.waitUntilExit()
+            #expect(previous.terminationReason == .uncaughtSignal)
+            #expect(previous.terminationStatus == SIGTERM)
+            #expect(other.isRunning)
+        }
+    }
+
+    @Test func migrateLoginItemOnlyIfPreviouslyEnabled() throws {
+        try withFolders { old, _ in
+            let fm = FileManager.default
+            let app = URL(fileURLWithPath: "/Applications/IDM.app")
+            let label = LegacyMigration.previousID + ".login"
+            let from = old.appendingPathComponent(label + ".plist")
+            let to = old.appendingPathComponent(LegacyMigration.bundleID + ".login.plist")
+            try LoginLaunch.migratePreviousAgent(at: to, app: app)
+            #expect(!fm.fileExists(atPath: to.path))
+            let config: [String: Any] = [
+                "Label": label, "RunAtLoad": true,
+                "ProgramArguments": ["/bin/sh", "-c", LoginLaunch.script, "shandian-login",
+                                     "/Applications/闪电全能下载.app", from.path]
+            ]
+            let bytes = try PropertyListSerialization.data(fromPropertyList: config, format: .xml, options: 0)
+            try bytes.write(to: from)
+            try LoginLaunch.migratePreviousAgent(at: to, app: app)
+            try LoginLaunch.migratePreviousAgent(at: to, app: app)
+            let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: to), format: nil) as? [String: Any]
+            #expect(plist?["Label"] as? String == "io.github.git-qiaozq.idm.login")
+            #expect((plist?["ProgramArguments"] as? [String])?.suffix(2) == [app.path, to.path])
+            #expect(!fm.fileExists(atPath: from.path))
+            let backup = try #require(fm.contentsOfDirectory(at: old, includingPropertiesForKeys: nil)
+                .first { $0.lastPathComponent.contains(".backup-") })
+            #expect(try Data(contentsOf: backup) == bytes)
+        }
+    }
+
     @Test func newAndPreviousLinksAreRecognized() {
         for scheme in ["idm", "IDM", "shandian"] {
             #expect(AppDelegate.isApplicationURL(URL(string: "\(scheme)://open")!))

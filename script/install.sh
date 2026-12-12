@@ -6,8 +6,8 @@ set -euo pipefail
 
 REPO="git-qiaozq/IDM"
 APP_NAME="IDM.app"
-DEST="${IDM_DEST:-/Applications}"   # 测试时可以指定别的目录
-TEST="${IDM_TEST:-0}"                # 测试时不退出、不打开正在用的 App
+DEST="${IDM_DEST:-${SHANDIAN_DEST:-/Applications}}"   # 测试时可以指定别的目录
+TEST="${IDM_TEST:-${SHANDIAN_TEST:-0}}"                # 测试时不退出、不打开正在用的 App
 WITH_FFMPEG=1
 [[ "${1:-}" == "--no-ffmpeg" ]] && WITH_FFMPEG=0
 

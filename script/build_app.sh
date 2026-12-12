@@ -15,7 +15,7 @@ if [[ ! -x "$ENGINE_BIN" ]]; then
   exit 1
 fi
 if [[ "$ARCH" == "$(uname -m)" ]]; then APP="$ROOT/dist/$APP_NAME.app"; else APP="$ROOT/dist/$ARCH/$APP_NAME.app"; fi
-APP="${IDM_BUILD_APP_PATH:-$APP}"
+APP="${IDM_BUILD_APP_PATH:-${SHANDIAN_BUILD_APP_PATH:-$APP}}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
 security find-identity -v -p codesigning 2>/dev/null | grep -q "$CODESIGN_IDENTITY" || CODESIGN_IDENTITY="-"
 
@@ -34,7 +34,7 @@ check_changelog() {
 }
 
 DEV_BUILD=1
-if [[ "${IDM_RELEASE_BUILD:-0}" == "1" ]]; then
+if [[ "${IDM_RELEASE_BUILD:-${SHANDIAN_RELEASE_BUILD:-0}}" == "1" ]]; then
   if [[ -n "$(git status --porcelain 2>/dev/null)" ]] || ! git rev-parse -q --verify "refs/tags/v${APP_VERSION}^{commit}" >/dev/null || [[ "$(git rev-parse HEAD)" != "$(git rev-parse "refs/tags/v${APP_VERSION}^{commit}")" ]]; then
     echo "正式打包需要干净的工作区，以及指向当前提交的 v${APP_VERSION} 标签。" >&2
     exit 1

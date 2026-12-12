@@ -23,22 +23,28 @@ enum LoginLaunch {
             if isEnabled { try FileManager.default.removeItem(at: file) }
             return
         }
-        let data = try PropertyListSerialization.data(fromPropertyList: plist(app: Bundle.main.bundleURL.path, file: file.path), format: .xml, options: 0)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: file, options: .atomic)
+        try writeAgent(file, app: Bundle.main.bundleURL)
+    }
+
+    private static func writeAgent(_ path: URL, app: URL) throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: plist(app: app.path, file: path.path),
+                                                       format: .xml, options: 0)
+        try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: path, options: .atomic)
     }
 
     /// 只接管旧版生成的登录项。新项写入成功后再备份旧文件，保留用户原来的选择。
-    static func migratePreviousAgent() throws {
+    static func migratePreviousAgent(at target: URL = file, app: URL = Bundle.main.bundleURL) throws {
         let oldLabel = LegacyMigration.previousID + ".login"
-        let oldFile = file.deletingLastPathComponent().appendingPathComponent(oldLabel + ".plist")
+        let oldFile = target.deletingLastPathComponent().appendingPathComponent(oldLabel + ".plist")
         guard FileManager.default.fileExists(atPath: oldFile.path),
               let data = try? Data(contentsOf: oldFile),
               let record = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               record["Label"] as? String == oldLabel,
               let args = record["ProgramArguments"] as? [String], args.count == 6,
-              args[3] == "shandian-login", args[4].hasSuffix("/闪电全能下载.app") else { return }
-        if !isEnabled { try set(true) }
+              args[3] == "shandian-login", args[4].hasSuffix("/闪电全能下载.app"),
+              args[5] == oldFile.path else { return }
+        if !FileManager.default.fileExists(atPath: target.path) { try writeAgent(target, app: app) }
         try FileManager.default.moveItem(at: oldFile, to: oldFile.appendingPathExtension("backup-\(UUID())"))
     }
 
