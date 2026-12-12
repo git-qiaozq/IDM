@@ -1,5 +1,5 @@
 var T = globalThis.T || ((text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values?.[key]));  // 测试环境没有 i18n.js
-importScripts("i18n.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js");
+importScripts("i18n.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js", "video-button.js", "custom-buttons.js");
 
 async function cloudDownloadTab(sender, tabId) {
   if (sender?.tab?.id) return sender.tab;
@@ -809,8 +809,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg.type === "customVideoSite") {
-    chrome.tabs.get(msg.tabId).then(tab => isCustomVideoPage(tab.url))
-      .then(custom => reply({ custom })).catch(() => reply({ custom: false }));
+    chrome.tabs.get(msg.tabId).then(async tab => {
+      const custom = await isCustomVideoPage(tab.url);
+      reply({ custom });
+      if (custom) await customButtons.refresh(tab);
+    }).catch(() => reply({ custom: false }));
     return true;
   }
   if (msg.type === "downloadPage") {

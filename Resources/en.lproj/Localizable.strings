@@ -621,6 +621,7 @@
 "语言" = "Language";
 "高级设置" = "Advanced";
 "境外网站跟随 macOS 的系统代理设置。" = "Overseas websites use your macOS proxy settings.";
+"网站未能验证当前会话，请刷新原网页并确认可以播放后重试。" = "The site could not verify this session. Reload the original page, confirm playback and try again.";
 "自定义视频网站" = "Custom video sites";
 "%lld 个网站" = "%lld sites";
 "从剪贴板添加" = "Add from Clipboard";

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// 用户只保存域名。浏览器扩展询问某个主机是否匹配，无需复制整份名单。
 enum CustomVideoSites {
@@ -62,6 +63,17 @@ enum CustomVideoSites {
 
     static var saved: [String] {
         (UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init)
+    }
+
+    /// 自动显示悬浮按钮时，完整版扩展在内存中匹配摘要，不向本机网关提交其他标签页的网址。
+    static func fingerprints(_ domains: [String]) -> [String] {
+        domains.map { Data(SHA256.hash(data: Data($0.utf8))).base64EncodedString() }
+    }
+
+    static func isPage(_ raw: String) -> Bool {
+        guard let url = URL(string: raw), let host = url.host, url.user == nil, url.password == nil,
+              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return false }
+        return isPage(host: host, pathExtension: url.pathExtension)
     }
 
     /// 自定义名单只接管网页。文件直链、种子、流媒体清单和内置站点保留原有分流。

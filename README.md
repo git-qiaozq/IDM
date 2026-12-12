@@ -106,7 +106,7 @@ curl -fsSL https://raw.githubusercontent.com/chenmozhe008/shandian-download/mast
 | 右键发送文件链接 / 自动接管网页下载（5 MB+） | ✓ | ✓ |
 | 点击种子文件直接交给应用 | ✓ | ✓ |
 | 磁力、ed2k 链接接管 | ✓ | — |
-| 视频页悬浮「下载」按钮（YouTube / 抖音 / 小红书 / 新片场 / 视频号 / Facebook / Instagram / 光厂 / Pixabay） | ✓ | — |
+| 视频页悬浮「下载」按钮（自定义视频网站 / YouTube / 抖音 / 小红书 / 新片场 / 视频号 / Facebook / Instagram / 光厂 / Pixabay） | ✓ | — |
 | 阿里云盘 / 夸克网盘 / UC 网盘页面「闪电下载」按钮 | ✓ | — |
 | Hugging Face 模型 / 数据集仓库按文件夹批量勾选下载 | ✓ | — |
 | 网页音视频实时侦测、波形试听与批量保存 | ✓ | — |

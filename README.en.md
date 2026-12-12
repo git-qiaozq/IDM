@@ -102,7 +102,7 @@ Install the browser extension when you want to download videos, cloud-drive file
 | Right-click send & auto-takeover for web downloads (5 MB+) | ✓ | ✓ |
 | Clicked `.torrent` files sent straight to Shandian | ✓ | ✓ |
 | Magnet & ed2k link takeover | ✓ | — |
-| Video page Download button (YouTube, Douyin, Xiaohongshu, Xinpianchang, WeChat Channels, Facebook, Instagram, VJshi, Pixabay) | ✓ | — |
+| Video page Download button (custom video sites, YouTube, Douyin, Xiaohongshu, Xinpianchang, WeChat Channels, Facebook, Instagram, VJshi, Pixabay) | ✓ | — |
 | Aliyun / Quark / UC Drive toolbar download button | ✓ | — |
 | Hugging Face model / dataset repository folder-tree batch selection | ✓ | — |
 | Web audio/video sniffing, waveform preview & bulk saving | ✓ | — |

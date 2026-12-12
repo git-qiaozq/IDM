@@ -166,6 +166,10 @@ final class Gateway: @unchecked Sendable {
 
     private func fromExtension(_ r: Request) async -> (Int, Data) {
         guard Self.allowsExtensionRequest(origin: r.headers["origin"], method: r.method, path: r.path) else { return (403, json(["ok": false])) }
+        if r.path == "/extension/custom-video-buttons" {
+            guard r.method == "POST", r.headers["origin"] == Self.extensionOrigin else { return (403, json(["ok": false])) }
+            return (200, json(["hashes": CustomVideoSites.fingerprints(CustomVideoSites.saved)]))
+        }
         let browser = r.headers["user-agent"]?.contains("Edg/") == true ? "Edge" : "Chrome"
         let fromStore = r.headers["origin"].map { Self.storeOrigins.contains($0) } ?? false
         let pingVersion = r.path.hasPrefix("/extension/ping")
@@ -296,7 +300,7 @@ final class Gateway: @unchecked Sendable {
         let headers = obj["headers"] as? [String: String] ?? [:]
         if let cookies = obj["cookies"] as? [[String: Any]] { SiteCookies.save(cookies, for: url) }   // 抖音、小红书的登录信息
         // 弹窗打开后名单可能已被删除。避免把已失效的页面下载成 HTML。
-        if obj["mediaType"] as? String == "customPage", LinkKind.of(url) != .videoSite {
+        if obj["mediaType"] as? String == "customPage", !CustomVideoSites.isPage(url) {
             return (409, json(["ok": false]))
         }
         let forceVideo = obj["mediaType"] as? String == "stream" && ["http", "https"].contains(URL(string: url)?.scheme?.lowercased() ?? "")

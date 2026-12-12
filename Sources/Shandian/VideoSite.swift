@@ -482,11 +482,14 @@ final class VideoSiteRunner: @unchecked Sendable {
     private var transfers: [UUID: Transfer] = [:]
     private let lock = NSLock()
     private let downloader: @Sendable () -> String?
+    private let customPageMatch: @Sendable (String) -> Bool
     private let transcriptionTools: @Sendable () -> SubtitleTranscriber.Tools?
 
     init(downloader: @escaping @Sendable () -> String? = { YtDlp.path },
+         customPageMatch: @escaping @Sendable (String) -> Bool = { CustomVideoSites.isPage($0) },
          transcriptionTools: @escaping @Sendable () -> SubtitleTranscriber.Tools? = { SubtitleTranscriber.configuredTools }) {
         self.downloader = downloader
+        self.customPageMatch = customPageMatch
         self.transcriptionTools = transcriptionTools
     }
 
@@ -742,7 +745,13 @@ final class VideoSiteRunner: @unchecked Sendable {
                     }
                     let args = Self.requestArguments(for: url, headers: headers, cookies: cookies) + proxy
                         + extra + ["--dump-json", "--write-auto-subs", "--sub-langs", "__none__", "--", url]
-                    let result = try? self.run(bin, args, id: job.id, state: JobState(job), output: nil)
+                    let state = JobState(job)
+                    var result = try? self.run(bin, args, id: job.id, state: state, output: nil)
+                    if let attempt = result, attempt.code != 0, self.customPageMatch(url), state.shouldRetry(.refreshPage) {
+                        let fresh = Self.requestArguments(for: url, headers: [:], cookies: nil, freshPage: true) + proxy
+                            + extra + ["--dump-json", "--write-auto-subs", "--sub-langs", "__none__", "--", url]
+                        result = try? self.run(bin, fresh, id: job.id, state: JobState(job), output: nil)
+                    }
                     let available = result.flatMap { $0.code == 0 ? Self.hasDownloadableSubtitles(metadata: $0.data, for: url) : nil }
                     continuation.resume(returning: available)
                 }
@@ -785,15 +794,17 @@ final class VideoSiteRunner: @unchecked Sendable {
         MediaRuntime.prepareForDownload(needsJS: youtube)
         let temporaryCookies = Self.temporaryCookieFile(headers, for: job.url)
         defer { if let temporaryCookies { try? FileManager.default.removeItem(at: temporaryCookies) } }
-        let common = Self.requestArguments(for: job.url, headers: headers, cookies: temporaryCookies)
+        let customPage = !youtube && customPageMatch(job.url)
+        let retry = youtube ? RetryPolicy.youtube : (customPage ? .refreshPage : .none)
 
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            for attempt in 0..<(youtube ? 2 : 1) {
-                let canRetry = youtube && attempt == 0
+            for attempt in 0..<(retry == .none ? 1 : 2) {
+                let common = Self.requestArguments(for: job.url, headers: headers, cookies: temporaryCookies,
+                                                   freshPage: customPage && attempt == 1)
                 let proxy = LocalProxy.ytdlpArguments(for: job.url)
                 let completed = try downloadAttempt(bin, job: job, into: dir, options: options, common: common + proxy,
-                                                    state: state, subtitleConfig: subtitleConfig, canRetry: canRetry, update: update)
+                                                    state: state, subtitleConfig: subtitleConfig, retry: attempt == 0 ? retry : .none, update: update)
                 if completed { return }
                 state.beginRetry()
             }
@@ -804,12 +815,19 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
     }
 
-    private static func requestArguments(for url: String, headers: [String: String], cookies: URL?) -> [String] {
+    enum RetryPolicy { case none, youtube, refreshPage }
+
+    private static func requestArguments(for url: String, headers: [String: String], cookies: URL?, freshPage: Bool = false) -> [String] {
         var args = ["--no-playlist", "--newline", "--no-colors", "--encoding", "utf-8"]
-        if isYouTube(url) { args += ["--ignore-config", "--abort-on-unavailable-fragments"] }
-        args += SiteCookies.ytdlpArguments(for: url)
-        args += safeRequestArguments(headers)
-        if let cookies { args += ["--cookies", cookies.path] }
+        if freshPage {
+            // 站点要求重新加载时，用新会话重新解析原网页，避免继续使用过期的浏览器上下文。
+            args += ["--ignore-config", "--no-cache-dir"]
+        } else {
+            if isYouTube(url) { args += ["--ignore-config", "--abort-on-unavailable-fragments"] }
+            args += SiteCookies.ytdlpArguments(for: url)
+            args += safeRequestArguments(headers)
+            if let cookies { args += ["--cookies", cookies.path] }
+        }
         if let ffmpeg = MediaRuntime.ffmpegPath {
             args += ["--ffmpeg-location", URL(fileURLWithPath: ffmpeg).deletingLastPathComponent().path]
         }
@@ -822,7 +840,7 @@ final class VideoSiteRunner: @unchecked Sendable {
     /// 返回 false 时由调用者重新提取一次签名地址；成品由正常完成流程处理。
     private func downloadAttempt(_ bin: String, job: VideoJob, into dir: URL, options: VideoOptions,
                                  common: [String], state: JobState, subtitleConfig: SubtitlePolishConfig,
-                                 canRetry: Bool, update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
+                                 retry: RetryPolicy, update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
         var arguments = options.arguments(for: job.url)
         let input = ["--", job.url]
         let output = ["-P", dir.path, "-o", options.outputTemplate]
@@ -833,7 +851,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             let status = try run(bin, common + arguments + ["--dump-json", "--write-auto-subs", "--sub-langs", "__none__"] + input,
                                  id: job.id, state: state, output: nil)
             guard status.code == 0 else {
-                if canRetry && state.shouldRetryYouTube { return false }
+                if state.shouldRetry(retry) { return false }
                 update(state.finish(ok: false))
                 return true
             }
@@ -847,15 +865,15 @@ final class VideoSiteRunner: @unchecked Sendable {
             let destination = subtitles.isEmpty ? ["-P", dir.path, "-o", options.withoutSubtitles.outputTemplate] : output
             return try downloadMedia(bin, common + arguments + destination + ["--load-info-json", metadata.path],
                                      id: job.id, rootDir: dir, state: state, subtitleConfig: subtitleConfig,
-                                     wantsYouTubeSubtitles: true, hasTrack: !subtitles.isEmpty, canRetry: canRetry, update: update)
+                                     wantsYouTubeSubtitles: true, hasTrack: !subtitles.isEmpty, retry: retry, update: update)
         }
         return try downloadMedia(bin, common + arguments + output + input, id: job.id, rootDir: dir, state: state,
                                  subtitleConfig: subtitleConfig, wantsYouTubeSubtitles: false, hasTrack: false,
-                                 canRetry: canRetry, update: update)
+                                 retry: retry, update: update)
     }
 
     private func downloadMedia(_ bin: String, _ args: [String], id: UUID, rootDir: URL, state: JobState, subtitleConfig: SubtitlePolishConfig,
-                               wantsYouTubeSubtitles: Bool, hasTrack: Bool, canRetry: Bool,
+                               wantsYouTubeSubtitles: Bool, hasTrack: Bool, retry: RetryPolicy,
                                update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
         let progress = [
             "--progress", "--concurrent-fragments", "4",
@@ -871,7 +889,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         let result = try run(bin, progress + args, id: id, state: state, output: { line in
             if let job = state.apply(line) { update(job) }
         })
-        if result.code != 0 && canRetry && state.shouldRetryYouTube { return false }
+        if result.code != 0 && state.shouldRetry(retry) { return false }
         let stoppedToSave = lock.withLock { transfers[id]?.stoppingToSave == true }
         if stoppedToSave {
             finalizeStoppedLiveRecording(state: state)
@@ -1341,6 +1359,23 @@ final class JobState: @unchecked Sendable {
         }
     }
 
+    static func needsPageReload(_ error: String?) -> Bool {
+        let message = error?.lowercased() ?? ""
+        return message.contains("authorization failed") &&
+            (message.contains("reload page") || message.contains("reload the page"))
+    }
+
+    func shouldRetry(_ policy: VideoSiteRunner.RetryPolicy) -> Bool {
+        switch policy {
+        case .none: return false
+        case .youtube: return shouldRetryYouTube
+        case .refreshPage:
+            return lock.withLock {
+                job.filePath == nil && plannedFilePath == nil && job.downloaded == 0 && Self.needsPageReload(lastError)
+            }
+        }
+    }
+
     var shouldRetryYouTube: Bool {
         lock.withLock {
             guard job.filePath == nil, let lastError else { return false }
@@ -1370,6 +1405,9 @@ final class JobState: @unchecked Sendable {
     static func readableError(_ error: String?) -> String {
         guard let error else { return L("下载失败") }
         let lower = error.lowercased()
+        if needsPageReload(error) {
+            return L("网站未能验证当前会话，请刷新原网页并确认可以播放后重试。")
+        }
         if lower.contains("no video could be found") || lower.contains("no video formats found")
             || lower.contains("there is no video") || lower.contains("no video for") {
             return L("这条帖子没有可下载的视频")

@@ -3434,7 +3434,7 @@ final class DownloadStore: ObservableObject {
         let status: Item.Status = switch j.state {
         case .running: .running
         case .done: .done
-        case .failed: .failed(j.error ?? L("下载失败"))
+        case .failed: .failed(JobState.needsPageReload(j.error) ? JobState.readableError(j.error) : (j.error ?? L("下载失败")))
         }
         var it = Item(id: j.id.uuidString, source: .video(j.id), title: j.title != j.url ? j.title : j.state == .running ? L("正在读取视频信息") : displayName(j.url), rawTitle: j.title,
                     origin: j.site, category: .video, status: status, downloaded: j.downloaded, total: j.total, speed: j.speed,

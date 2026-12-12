@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.96 · 2026-12-12（开发版）
+
+- Hover over a video on a custom site to see the Download button in the top-right corner.
+- When a custom site asks to reload before the download starts, Shandian tries to read the page again once.
+
 ## 0.22.95 · 2026-12-12（开发版）
 
 - Proxy settings have moved to the new Advanced tab. Your existing settings are preserved.

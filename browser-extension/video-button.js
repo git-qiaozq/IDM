@@ -1,7 +1,16 @@
 // 视频上悬停出现「下载」按钮（照迅雷）：只在支持的视频站、只对足够大的视频显示，点了走工具栏面板同一条「下载这个视频」。
 // 按钮放在独立的 Shadow DOM 里叠在页面上方，不改页面自己的元素和脚本（抖音会检查脚本被改动，见 douyin-hook.js）。
 // 不引用 i18n.js：它加载时会翻译整页文字，只能给扩展自己的面板用。
-(() => {
+// 内置站点通过清单加载。自定义网站由后台在名单匹配后注入同一函数，使用独立脚本环境。
+function installShandianVideoButton(customHost = "") {
+  const customPage = Boolean(customHost);
+  if (customPage && location.hostname !== customHost) return false;
+  const existing = globalThis.__shandianVideoButton;
+  if (existing) {
+    if (existing.customPage === customPage) return true;
+    if (!customPage) return false;
+    existing.remove();
+  }
   const zh = (chrome.i18n?.getUILanguage?.() || "zh").toLowerCase().startsWith("zh");
   const words = {
     idle: zh ? "下载" : "Download",
@@ -11,9 +20,9 @@
   };
   const hostName = location.hostname.toLowerCase();
   const isBilibiliLiveHome = /(^|\.)live\.bilibili\.com$/.test(hostName) && !/^\/(?:blanc\/)?\d+(?:\/|$)/.test(location.pathname);
-  if (isBilibiliLiveHome) return;
-  const isStockSite = /(^|\.)(vjshi|pixabay)\.com$/.test(hostName);
-  const isPixabay = /(^|\.)pixabay\.com$/.test(hostName);
+  if (isBilibiliLiveHome) return false;
+  const isStockSite = !customPage && /(^|\.)(vjshi|pixabay)\.com$/.test(hostName);
+  const isPixabay = !customPage && /(^|\.)pixabay\.com$/.test(hostName);
   // 信息流里的小预览不出按钮（素材站卡片尺寸较小，允许 ≥ 180×100）
   const MIN_WIDTH = isStockSite ? 180 : 400, MIN_HEIGHT = isStockSite ? 100 : 225;
   const host = document.createElement("div");
@@ -28,6 +37,20 @@
   </style><button type="button"></button>`;
   const button = root.querySelector("button");
   let video = null, busy = false, hideTimer = 0, lastMove = 0;
+  const controller = new AbortController();
+  const signal = controller.signal;
+  function remove() {
+    clearTimeout(hideTimer);
+    controller.abort();
+    if (customPage) chrome.runtime.onMessage.removeListener(onMessage);
+    host.remove();
+    delete globalThis.__shandianVideoButton;
+  }
+  function onMessage(message) {
+    if (message.type === "removeCustomVideoButton") remove();
+  }
+  if (customPage) chrome.runtime.onMessage.addListener(onMessage);
+  globalThis.__shandianVideoButton = { customPage, remove };
 
   const idle = () => { button.textContent = "⬇ " + words.idle; button.disabled = false; };
   idle();
@@ -77,10 +100,11 @@
   function place() {
     if (!video?.isConnected) return hide(true);
     const r = video.getBoundingClientRect();
-    const top = r.top + 12;
+    // 大播放器的上沿可能已滚出窗口。自定义站点将按钮放在仍可见区域的右上角。
+    const top = (customPage ? Math.max(r.top, 0) : r.top) + 12;
     const useLeft = isPixabay && r.width < 560;
-    const anchorX = useLeft ? r.left + 12 : r.right - 12;
-    if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || r.top < 0 || top > innerHeight - 48 || r.bottom < 60 || anchorX < 0 || anchorX > innerWidth) {
+    const anchorX = useLeft ? r.left + 12 : (customPage ? Math.min(innerWidth, r.right) : r.right) - 12;
+    if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || (!customPage && r.top < 0) || top > innerHeight - 48 || r.bottom < 60 || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
     if (isCoveredByHeader(useLeft ? anchorX + 24 : Math.max(0, anchorX - 24), top + 12)) return hide(true);
@@ -99,15 +123,18 @@
   }
 
   document.addEventListener("mousemove", (e) => {
+    if (!chrome.runtime?.id) { remove(); return; }
     if (e.composedPath().includes(host)) { clearTimeout(hideTimer); return; }
     const now = Date.now();
     if (now - lastMove < 120) return;
     lastMove = now;
     const found = largeVideoAt(e.clientX, e.clientY);
     if (found) { clearTimeout(hideTimer); video = found; place(); } else if (video) hide(false);
-  }, { capture: true, passive: true });
-  addEventListener("scroll", () => { if (video) place(); }, { capture: true, passive: true });
-  addEventListener("resize", () => { if (video) place(); }, { passive: true });
+  }, { capture: true, passive: true, signal });
+  addEventListener("scroll", () => { if (video) place(); }, { capture: true, passive: true, signal });
+  addEventListener("resize", () => { if (video) place(); }, { passive: true, signal });
+
+  document.addEventListener("mouseleave", () => { if (video) hide(false); }, { signal });
 
   button.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -122,10 +149,13 @@
           item: { url: card.src, kind: "视频", ext: "mp4", title: card.title, referrer: location.href }
         }))?.ok === true;
       } else {
-        ok = (await chrome.runtime.sendMessage({ type: "downloadPage", requireVideo: false }))?.ok === true;
+        ok = (await chrome.runtime.sendMessage({ type: "downloadPage", requireVideo: false, customPage }))?.ok === true;
       }
     } catch (_) {}
     button.textContent = ok ? "✓ " + words.done : words.fail;
     setTimeout(() => { busy = false; idle(); if (!video) hide(true); }, ok ? 2500 : 4000);
   });
-})();
+  return true;
+}
+
+if (typeof document !== "undefined") installShandianVideoButton();
