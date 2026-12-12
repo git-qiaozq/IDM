@@ -9,9 +9,22 @@ struct ProxySettings: View {
 
     private var proxy: ProxyRoute? { ProxyRoute.parse(draft ?? address) }
 
+    private var explanation: String {
+        switch mode {
+        case .system:
+            return L("境外网站跟随 macOS 的系统代理设置。")
+        case .direct:
+            return L("下载器不指定代理服务器。已开启的 TUN 仍会按系统路由接管连接。")
+        case .custom:
+            return L("境外网站使用此代理。已识别的国内网站、局域网地址和 BT 任务不使用此代理。")
+                + "\n" + L("保存后对新请求生效，正在下载的任务保持原连接。")
+        }
+    }
+
     var body: some View {
         HStack {
             AdvancedSettingsTitle(name: "代理", icon: "network")
+            SettingsHelp(explanation)
             Spacer()
             Picker("连接方式", selection: $mode) {
                 Text("跟随系统").tag(ProxyRoute.Mode.system)
@@ -44,25 +57,13 @@ struct ProxySettings: View {
             if proxy == nil {
                 Text("请输入主机名或 IP 和端口，例如 127.0.0.1:7890。端口范围为 1 到 65535。")
                     .font(.caption).foregroundStyle(.red)
-            } else if draft != nil {
-                Text("保存后对新请求生效，正在下载的任务保持原连接。")
-                    .font(.caption).foregroundStyle(.secondary)
             } else if let result {
                 HStack(spacing: 20) {
                     status("X", ok: result.x)
                     status("YouTube", ok: result.youtube)
                     status("GitHub", ok: result.github)
                 }
-            } else {
-                Text("境外网站使用此代理。已识别的国内网站、局域网地址和 BT 任务不使用此代理。")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-        } else if mode == .system {
-            Text("境外网站跟随 macOS 的系统代理设置。")
-                .font(.caption).foregroundStyle(.secondary)
-        } else if mode == .direct {
-            Text("下载器不指定代理服务器。已开启的 TUN 仍会按系统路由接管连接。")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

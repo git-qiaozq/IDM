@@ -1,5 +1,11 @@
 # What's New
 
+## 0.22.99 · 2026-12-13（开发版）
+
+- Hover over or click a question mark in Settings to see more details.
+- The Cloud Drive tab keeps Baidu, Aliyun and Quark. Thunder and PikPak settings have been removed.
+- Edit custom video sites one per row, paste multiple sites, remove individual entries or revert unsaved changes.
+
 ## 0.22.98 · 2026-12-12（开发版）
 
 - The app is now called IDM. Your download tasks, settings and custom sites carry over on first launch.

@@ -141,10 +141,8 @@ struct BrowserSetupView: View {
         (L("需要登录才能下的文件"), .yes, .note(L("可能失败"))),
     ]
     private static let setup: [(String, Cell, Cell)] = [
-        (L("需要的权限"), .text(L("较多，要读取网页和登录状态")), .text(L("很少，看不到网页内容"))),
-        (L("以后更新"), .text(L("Chrome 点卡片右下角刷新图标 ↻；Edge 点「重新加载」")), .text(L("自动更新"))),
-        (L("怎么装"), .text(L("点下方「手动安装」或「手动更新」→ 打开开关（Chrome 右上角「开发者模式」/ Edge 左下角「开发人员模式」）→ 拖入文件夹")),
-                  .text(L("IDM 商店版尚未上架"))),
+        (L("需要的权限"), .text(L("读取网页和登录状态")), .text(L("仅发送链接"))),
+        (L("以后更新"), .text(L("手动重新加载")), .text(L("自动更新"))),
     ]
     private static let labelWidth: CGFloat = 200, columnWidth: CGFloat = 196, gap: CGFloat = 12, tablePadding: CGFloat = 16
     let token: String
@@ -153,85 +151,32 @@ struct BrowserSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("浏览器扩展").font(.system(size: 20, weight: .bold))
-                Text("请安装 IDM 自带的完整版扩展。原来装过的商店版仍可使用。")
-                    .font(.system(size: 13.5)).fixedSize(horizontal: false, vertical: true)
-                Text("两个都不装也能用：复制链接后在软件里按 ⌘V。")
-                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
-            }
-
             let chromeStatus = status("Chrome", store: false)
             let edgeStatus = status("Edge", store: false)
             let anyOutdated = chromeStatus.outdated || edgeStatus.outdated
             let anyInstalled = chromeStatus.installed || edgeStatus.installed
-            // Codex 风格分步安装与固定引导（明确标注两个浏览器开发者开关的不同位置，并根据安装/更新状态动态切换文案）
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 5) {
+                Text("浏览器扩展").font(.system(size: 20, weight: .bold))
+                SettingsHelp("使用 IDM 自带的完整版扩展，或继续使用已安装的商店版。也可以直接在 IDM 里按 ⌘V 粘贴链接。")
+                Spacer()
                 if anyOutdated {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.clockwise.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.tint)
-                        Text("已检测到扩展有新版本：点下方「手动更新」打开扩展页，Chrome 点卡片右下角 ↻，Edge 点「重新加载」即可。")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Label("有新版本", systemImage: "arrow.clockwise.circle.fill").foregroundStyle(Theme.tint)
+                    SettingsHelp("手动更新时，打开扩展页，在 Chrome 点击刷新图标，在 Edge 点击「重新加载」。")
                 } else if anyInstalled {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(nsColor: .systemGreen))
-                        Text("完整版扩展已安装：如需重新加载或查看扩展，点下方「打开扩展页」即可。")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(nsColor: .systemGreen).opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Label("已安装", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color(nsColor: .systemGreen))
                 }
-                stepRow("1",
-                        title: anyOutdated ? L("点下方「手动更新」（首次安装点「手动安装」）") : L("点下方「手动安装」"),
-                        subtitle: anyOutdated
-                            ? L("会自动打开浏览器扩展页；Chrome 点卡片右下角 ↻，Edge 点「重新加载」完成更新")
-                            : L("会自动打开浏览器扩展页，并在访达选中 BrowserExtension 文件夹"))
-                Divider().padding(.leading, 30)
-                HStack(alignment: .top, spacing: 10) {
-                    stepNumber("2")
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("打开开发者开关（两个浏览器名称和位置不同）").font(.system(size: 12.5, weight: .semibold))
-                        HStack(spacing: 8) {
-                            browserDevBadge(browser: "Chrome", location: L("右上角"), label: L("「开发者模式」"))
-                            browserDevBadge(browser: "Edge", location: L("左下角"), label: L("「开发人员模式」"))
-                        }
-                    }
-                }
-                Divider().padding(.leading, 30)
-                    HStack(alignment: .top, spacing: 10) {
-                        stepNumber("3")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("拖入文件夹并固定图标").font(.system(size: 12.5, weight: .semibold))
-                            HStack(spacing: 4) {
-                                Text("把访达选中的文件夹拖进扩展页；装好后点地址栏右侧")
-                                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
-                                Image(systemName: "puzzlepiece.extension")
-                                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text)
-                                Text("→ 再点 IDM 旁的")
-                                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
-                                Image(systemName: "pin")
-                                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.text)
-                                Text("即可固定到工具栏")
-                                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+            }
+
+            HStack(spacing: 10) {
+                stepRow("1", title: "打开扩展页",
+                        help: "首次安装点「手动安装」。IDM 会打开浏览器扩展页，并在访达中选中 BrowserExtension 文件夹。")
+                Spacer(minLength: 0)
+                stepRow("2", title: "开启开发者模式",
+                        help: "Chrome 的「开发者模式」在右上角，Edge 的「开发人员模式」在左下角。")
+                Spacer(minLength: 0)
+                stepRow("3", title: "拖入文件夹并固定图标",
+                        help: "把访达选中的文件夹拖进扩展页。安装后，点地址栏旁的扩展按钮，再点 IDM 旁的图钉。")
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.raised))
@@ -240,9 +185,9 @@ struct BrowserSetupView: View {
             ExtensionDemoStrip()
             VStack(spacing: 0) {
                 tableRow(alignment: .top) { Color.clear.frame(height: 1) } full: {
-                    columnTitle(L("完整版"), hint: L("功能齐全"), recommended: true)
+                    columnTitle(L("完整版"), help: "完整版随 IDM 更新。更新后在 Chrome 或 Edge 的扩展页重新加载一次。", recommended: true)
                 } store: {
-                    columnTitle(L("商店版"), hint: L("兼容旧版"), recommended: false)
+                    columnTitle(L("商店版"), help: "IDM 商店版尚未上架。原来安装的商店版仍可发送文件链接。", recommended: false)
                 }
                 .padding(.bottom, 12)
                 ForEach(Self.abilities, id: \.0) { contentRow($0) }
@@ -294,19 +239,17 @@ struct BrowserSetupView: View {
         Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 8)
     }
 
-    private func columnTitle(_ title: String, hint: String, recommended: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(L(title)).font(.system(size: 15, weight: .bold))
-                if recommended {
-                    Text("推荐").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.tint))
-                }
+    private func columnTitle(_ title: String, help: String, recommended: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(.system(size: 15, weight: .bold))
+            SettingsHelp(help)
+            if recommended {
+                Text("推荐").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.tint)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Theme.glow))
             }
-            .frame(height: 20)
-            Text(L(hint)).font(.system(size: 12)).foregroundStyle(Theme.sub)
         }
+        .frame(height: 20)
     }
 
     @ViewBuilder private func cell(_ value: Cell) -> some View {
@@ -318,34 +261,17 @@ struct BrowserSetupView: View {
         }
     }
 
-    private func stepNumber(_ num: String) -> some View {
-        Text(num)
-            .font(.system(size: 11.5, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(Circle().fill(Theme.tint))
-    }
-
-    private func stepRow(_ num: String, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            stepNumber(num)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func browserDevBadge(browser: String, location: String, label: String) -> some View {
+    private func stepRow(_ number: String, title: LocalizedStringKey, help: String) -> some View {
         HStack(spacing: 5) {
-            Text(browser).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.tint)
-            Text(location).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.text)
-            Text(label).font(.system(size: 11.5)).foregroundStyle(Theme.sub)
+            Text(number)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(Theme.tint)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Theme.glow))
+            Text(title).font(.system(size: 12.5, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            SettingsHelp(help)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Theme.faint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.line))
     }
 
     private func reload() { seen = UserDefaults.standard.dictionary(forKey: BrowserExtension.seenKey) as? [String: Date] ?? [:] }
@@ -453,8 +379,7 @@ private struct ExtensionDemoStrip: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("操作演示").font(.system(size: 13.5, weight: .semibold))
-                Text("切换浏览器查看对应开关位置与图标反馈")
-                    .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                SettingsHelp("切换浏览器查看对应开关位置与图标反馈")
                 Spacer()
                 Picker("", selection: $browser) {
                     ForEach(DemoBrowser.allCases) { b in

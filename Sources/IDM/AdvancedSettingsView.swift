@@ -43,74 +43,134 @@ struct AdvancedSettingsTitle: View {
     }
 }
 
-private struct CustomVideoSitesEditor: View {
+struct CustomVideoSitesEditor: View {
     @AppStorage(CustomVideoSites.key) private var saved = ""
-    @State private var draft: String?
+    @State private var draft = VideoSiteDraft()
+    @State private var original: String?
     @State private var pasteFailed = false
     @State private var justSaved = false
-    @FocusState private var focused: Bool
-
-    private var text: String { draft ?? saved }
-    private var changed: Bool { text != saved }
+    @FocusState private var focused: VideoSiteDraft.Row.ID?
+    private let rowHeight: CGFloat = 40
 
     var body: some View {
-        let list = CustomVideoSites.parse(text)
-        HStack(spacing: 9) {
+        let list = draft.parsed
+        let changed = draft.differs(from: saved)
+        HStack(spacing: 6) {
             AdvancedSettingsTitle(name: "自定义视频网站", icon: "play.rectangle")
+            SettingsHelp("添加域名或网页链接。保存时只保留域名，自动忽略重复和内置网站。名单仅保存在本机，匹配的网站及其子域名会优先按视频页面解析。")
             Text("\(list.domains.count) 个网站")
                 .font(.system(size: 11, weight: .medium)).monospacedDigit()
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(Theme.faint, in: Capsule())
-            Spacer()
+            Spacer(minLength: 6)
             Button(action: appendClipboard) {
                 Label("从剪贴板添加", systemImage: "doc.on.clipboard")
             }
-            .controlSize(.small)
+            Button {
+                resetStatus()
+                focused = draft.add()
+            } label: {
+                Label("添加网站", systemImage: "plus")
+            }
+        }
+        .controlSize(.small)
+        .onChange(of: saved, initial: true) { _, value in
+            guard original != value else { return }
+            original = value
+            reset()
         }
 
-        Text("每行一个域名，也可以粘贴网页链接。保存时会提取域名、去重，并匹配子域名。")
-            .font(.system(size: 12)).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        TextEditor(text: Binding(get: { text }, set: edit))
-            .font(.system(size: 13, design: .monospaced))
-            .disableAutocorrection(true)
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, 7).padding(.vertical, 10)
-            .frame(height: 154)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text(verbatim: "example.com\nvideo.example.org")
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(.tertiary).padding(.leading, 12).padding(.top, 10)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+        if draft.rows.isEmpty {
+            Text("尚未添加网站")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Theme.faint, in: RoundedRectangle(cornerRadius: 8))
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(draft.rows.enumerated()), id: \.element.id) { index, row in
+                            siteRow(row, number: index + 1, list: list)
+                                .id(row.id)
+                                .overlay(alignment: .bottom) {
+                                    if index < draft.rows.count - 1 { Divider().padding(.leading, 38) }
+                                }
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: CGFloat(min(draft.rows.count, 6)) * rowHeight)
+                .onChange(of: focused) { _, id in
+                    if let id { proxy.scrollTo(id) }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(
-                !list.invalidLines.isEmpty ? Theme.failed : focused ? Theme.tint : Color.secondary.opacity(0.26),
-                lineWidth: focused ? 1.5 : 1
-            ).allowsHitTesting(false))
-            .focused($focused)
-            .accessibilityLabel("网站名单")
-
-        HStack(spacing: 10) {
-            status(list).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button("还原更改") { draft = nil; justSaved = false; pasteFailed = false }
-                .disabled(!changed)
-            Button("保存名单") {
-                saved = list.text
-                draft = nil
-                pasteFailed = false
-                justSaved = true
-                focused = false
-            }
-            .disabled(!changed || !list.invalidLines.isEmpty)
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut("s", modifiers: .command)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line))
         }
+
+        if changed || pasteFailed || justSaved {
+            HStack(spacing: 10) {
+                status(list).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if changed {
+                    Button("还原更改") { reset() }
+                    Button("保存名单", action: save)
+                    .disabled(!list.invalidLines.isEmpty)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut("s", modifiers: .command)
+                }
+            }
+        }
+    }
+
+    private func siteRow(_ row: VideoSiteDraft.Row, number: Int, list: CustomVideoSites.List) -> some View {
+        let invalid = list.invalidLines.contains(number)
+        let skipped = list.skippedLines.contains(number)
+        return HStack(spacing: 10) {
+            Image(systemName: invalid ? "exclamationmark.circle" : "globe")
+                .font(.system(size: 13))
+                .foregroundStyle(invalid ? Theme.failed : Theme.sub)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            TextField("域名或网页链接", text: Binding(
+                get: { row.text },
+                set: { value in
+                    if let last = draft.update(row.id, with: value) { focused = last }
+                    resetStatus()
+                }
+            ))
+            .textFieldStyle(.plain)
+            .disableAutocorrection(true)
+            .lineLimit(1)
+            .focused($focused, equals: row.id)
+            .accessibilityLabel("第 \(number) 个网站")
+            .onSubmit {
+                if !invalid { focused = draft.add() }
+            }
+
+            if skipped {
+                Text("重复或内置").font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                if focused == row.id { focused = nil }
+                draft.remove(row.id)
+                resetStatus()
+            } label: {
+                Image(systemName: "minus.circle")
+                    .font(.system(size: 14))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("移除第 \(number) 个网站")
+            .help("移除网站")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: rowHeight)
+        .background(focused == row.id ? Theme.glow : Color.clear)
     }
 
     @ViewBuilder private func status(_ list: CustomVideoSites.List) -> some View {
@@ -122,27 +182,47 @@ private struct CustomVideoSitesEditor: View {
                 .foregroundStyle(.secondary)
         } else if list.skipped > 0 {
             Text("保存时将跳过 \(list.skipped) 条重复或内置网站").foregroundStyle(.secondary)
-        } else if changed {
-            Text("尚未保存，按 ⌘S 保存名单").foregroundStyle(.secondary)
         } else if justSaved {
-            Label("已保存，重新打开扩展面板即可生效", systemImage: "checkmark.circle.fill")
+            Label("已保存", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(Color(nsColor: .systemGreen))
+                .task {
+                    try? await Task.sleep(for: .seconds(2))
+                    if !Task.isCancelled { justSaved = false }
+                }
         } else {
-            Label("仅保存在本机，名单内的网页优先按视频解析", systemImage: "lock")
-                .foregroundStyle(.secondary)
+            Text("未保存").foregroundStyle(.secondary)
         }
     }
 
-    private func edit(_ value: String) {
-        draft = value
+    private func save() {
+        // 键盘快捷键可能沿用先前创建按钮时的闭包，提交时从当前草稿重新取值并验证。
+        let current = draft.parsed
+        guard current.invalidLines.isEmpty else { return }
+        focused = nil
+        original = current.text
+        saved = current.text
+        draft = VideoSiteDraft(saved: current.text)
+        pasteFailed = false
+        justSaved = true
+    }
+
+    private func resetStatus() {
         pasteFailed = false
         justSaved = false
     }
 
+    private func reset() {
+        draft = VideoSiteDraft(saved: saved)
+        focused = nil
+        resetStatus()
+    }
+
     private func appendClipboard() {
-        guard let paste = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !paste.isEmpty else { pasteFailed = true; return }
-        edit(text + (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + paste)
-        focused = true
+        resetStatus()
+        guard let id = draft.appendClipboard(NSPasteboard.general.string(forType: .string) ?? "") else {
+            pasteFailed = true
+            return
+        }
+        focused = id
     }
 }

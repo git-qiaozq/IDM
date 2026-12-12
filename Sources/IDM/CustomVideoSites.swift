@@ -8,7 +8,8 @@ enum CustomVideoSites {
     struct List {
         var domains: [String] = []
         var invalidLines: [Int] = []
-        var skipped = 0
+        var skippedLines: [Int] = []
+        var skipped: Int { skippedLines.count }
         var text: String { domains.joined(separator: "\n") }
     }
 
@@ -53,7 +54,7 @@ enum CustomVideoSites {
                 continue
             }
             if matches(host, in: builtIn) || !seen.insert(host).inserted {
-                result.skipped += 1
+                result.skippedLines.append(index + 1)
             } else {
                 result.domains.append(host)
             }
@@ -83,5 +84,75 @@ enum CustomVideoSites {
         var name = host.lowercased()
         if name.hasSuffix(".") { name.removeLast() }
         return matches(name, in: sites) && !matches(name, in: builtIn)
+    }
+}
+
+/// 编辑时保留稳定的行标识和原始输入。只有确认保存时才写入规范化后的域名。
+struct VideoSiteDraft {
+    struct Row: Identifiable {
+        let id = UUID()
+        var text: String
+    }
+
+    private(set) var rows: [Row]
+
+    init(saved: String = "") {
+        rows = Self.lines(in: saved).map { Row(text: $0) }
+    }
+
+    var parsed: CustomVideoSites.List {
+        CustomVideoSites.parse(rows.map(\.text).joined(separator: "\n"))
+    }
+
+    func differs(from saved: String) -> Bool {
+        rows.map(\.text) != Self.lines(in: saved)
+    }
+
+    mutating func add() -> Row.ID {
+        if let empty = rows.first(where: { $0.text.allSatisfy(\.isWhitespace) }) { return empty.id }
+        let row = Row(text: "")
+        rows.append(row)
+        return row.id
+    }
+
+    /// 普通输入保持焦点。批量粘贴时重建该行，避免输入框继续显示整段原文。
+    @discardableResult
+    mutating func update(_ id: Row.ID, with input: String) -> Row.ID? {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+        if input.contains(where: \.isNewline) {
+            return insert(Self.lines(in: input), at: index)
+        }
+        // macOS 单行输入框会把粘贴的换行转为空格。只在每一项均为有效网址时才拆分。
+        if input.contains(where: \.isWhitespace) {
+            let items = input.split(whereSeparator: \.isWhitespace).map(String.init)
+            if items.count > 1 && items.allSatisfy({ CustomVideoSites.domain(from: $0) != nil }) {
+                return insert(items, at: index)
+            }
+        }
+        rows[index].text = input
+        return nil
+    }
+
+    mutating func appendClipboard(_ input: String) -> Row.ID? {
+        let items = Self.lines(in: input)
+        guard !items.isEmpty else { return nil }
+        let index = rows.firstIndex { $0.text.allSatisfy(\.isWhitespace) } ?? rows.endIndex
+        return insert(items, at: index)
+    }
+
+    private mutating func insert(_ items: [String], at index: Int) -> Row.ID? {
+        let pasted = items.map { Row(text: $0) }
+        rows.replaceSubrange(index..<min(index + 1, rows.endIndex), with: pasted)
+        return pasted.last?.id
+    }
+
+    mutating func remove(_ id: Row.ID) {
+        rows.removeAll { $0.id == id }
+    }
+
+    private static func lines(in input: String) -> [String] {
+        input.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 }

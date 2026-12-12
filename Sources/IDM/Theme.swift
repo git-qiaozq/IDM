@@ -68,7 +68,7 @@ struct GitHubMark: View {
 /// 只用于显示，别把结果拿去做判断
 func L(_ text: String) -> String { Bundle.main.localizedString(forKey: text, value: text, table: nil) }
 
-/// 悬浮提示。全 App 只用这一种：系统同款的浅色小标签，出现在按钮下方。
+/// 通用图标的提示在按钮下方，设置说明优先显示在问号上方。
 /// 不用系统 .help：列表每秒刷新，系统提示等不到出现就被打断（11-05 用户：悬停没反应）；
 /// 放在独立小窗里：不会盖住行内的状态文字，也不会被列表边缘裁掉
 @MainActor
@@ -77,8 +77,16 @@ enum HoverTip {
     private static var pending: DispatchWorkItem?
 
     static func show(_ text: String, below view: NSView?) {
+        schedule(L(text), anchor: view, above: false)
+    }
+
+    static func show(_ text: String, above view: NSView?) {
+        schedule(text, anchor: view, above: true)
+    }
+
+    private static func schedule(_ text: String, anchor view: NSView?, above: Bool) {
         hide()
-        let work = DispatchWorkItem { present(text, below: view) }
+        let work = DispatchWorkItem { [weak view] in present(text, anchor: view, above: above) }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
@@ -88,10 +96,14 @@ enum HoverTip {
         panel?.orderOut(nil)
     }
 
-    private static func present(_ text: String, below view: NSView?) {
-        guard let view, let window = view.window else { return }
-        let host = NSHostingView(rootView: Text(L(text)).font(.system(size: 12)).foregroundStyle(.primary)
-            .padding(.horizontal, 9).padding(.vertical, 5)
+    private static func present(_ text: String, anchor view: NSView?, above: Bool) {
+        guard let view, let window = view.window, window.isVisible else { return }
+        let width = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+        let host = NSHostingView(rootView: Text(verbatim: text).font(.system(size: 12)).foregroundStyle(.primary)
+            .lineSpacing(above ? 2 : 0)
+            .frame(width: above ? min(300, ceil(width) + 4) : nil, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, above ? 11 : 9).padding(.vertical, above ? 8 : 5)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
             .fixedSize())
@@ -107,9 +119,11 @@ enum HoverTip {
         tip.contentView = host
         let anchor = window.convertToScreen(view.convert(view.bounds, to: nil))
         let screen = window.screen?.visibleFrame ?? anchor
-        var origin = CGPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 5)
+        let upper = anchor.maxY + 5
+        let lower = anchor.minY - size.height - 5
+        let showAbove = above ? upper + size.height <= screen.maxY : lower < screen.minY
+        var origin = CGPoint(x: anchor.midX - size.width / 2, y: showAbove ? upper : lower)
         origin.x = min(max(origin.x, screen.minX + 6), screen.maxX - size.width - 6)
-        if origin.y < screen.minY { origin.y = anchor.maxY + 5 }
         tip.setFrame(NSRect(origin: origin, size: size), display: true)
         tip.orderFront(nil)
     }
@@ -118,7 +132,7 @@ enum HoverTip {
 /// 记下按钮对应的 NSView，提示才知道显示在哪
 final class TipAnchorBox: ObservableObject { weak var view: NSView? }
 
-private struct TipAnchor: NSViewRepresentable {
+struct TipAnchor: NSViewRepresentable {
     let box: TipAnchorBox
     func makeNSView(context: Context) -> NSView { let v = NSView(); box.view = v; return v }
     func updateNSView(_ v: NSView, context: Context) { box.view = v }

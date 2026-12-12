@@ -197,7 +197,6 @@ In this Quark Drive example, select two files and click **Download with IDM** in
 - **Multi-connection HTTP**: Splits large files into parallel chunks (≥ 20 MB each) with automatic backoff on HTTP 429 / 5xx.
 - **4-way concurrent video fragments**: Raises YouTube throughput from 1.4–1.6 MiB/s to 3.4–4.1 MiB/s in testing.
 - **Per-domain proxy routing** lets you use a custom or system proxy for overseas sites. Known mainland Chinese sites, local addresses and BitTorrent tasks bypass the custom proxy.
-- **PikPak cloud offline (optional)**: Sign in with a free [PikPak](https://mypikpak.com) account in **Settings → Download Acceleration** (~3 tasks / 20 GB daily quota); stalled BT tasks auto-hand-off after 1–3 minutes and clean up temporary cloud copies once retrieved.
 
 ---
 

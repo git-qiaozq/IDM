@@ -2091,7 +2091,7 @@ final class DownloadStore: ObservableObject {
 
     /// 云盘离线：BT 任务先暂停（云盘失败了还能接着 BT），交给 PikPak；云端下好后按直链拉回同一个位置
     func sendToCloud(_ item: Item, automatic: Bool = false, consented: Bool = false) {
-        guard PikPak.loggedInUser != nil else { notice = L("先在设置里登录 PikPak，才能用云盘离线"); return }
+        guard PikPak.loggedInUser != nil else { notice = L("使用云盘离线前，请先登录 PikPak。"); return }
         guard !item.link.isEmpty, !cloudJobs.contains(where: { $0.link == item.link && $0.cleanupReady != true }) else { return }
         // 取回这段走代理、吃的是用户的流量：自动转已由 queueCloudConsent 问过，手动点也先说明一次
         guard consented || confirmCloudTraffic(item) else { return }
@@ -2365,7 +2365,7 @@ final class DownloadStore: ObservableObject {
             noticeAction = NoticeAction(title: L("打开迅雷"), forText: text, run: { [weak self] in self?.openThunder() })
             notice = text
         case .needsAccessibility:
-            // 每次运行只提醒一次：设置里有「去允许」，行上也写着「请在迅雷查看」，不必每次转交都弹
+            // 每次运行只提醒一次：提示里有「去允许」，行上也写着「请在迅雷查看」，不必每次转交都弹
             guard !axHintShown else { return }
             axHintShown = true
             let text = L("请在迅雷点「立即下载」；允许控制迅雷后可自动")
@@ -2376,7 +2376,7 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    /// 本次运行是否已经提醒过「辅助功能」：只在第一次转交时弹一次，之后靠行上的「请在迅雷查看」和设置里的入口
+    /// 本次运行是否已经提醒过「辅助功能」：只在第一次转交时弹一次，之后靠行上的「请在迅雷查看」和提示里的授权入口
     private var axHintShown = false
 
     /// 用户自己点「去允许」才弹系统授权框；交任务时不弹（系统框每调一次就弹一次，11-15 用户反馈反复弹）
@@ -2659,7 +2659,7 @@ final class DownloadStore: ObservableObject {
         guard !item.link.isEmpty else { notice = L("这条任务没留下链接，交不了"); return }
         guard ThunderBridge.installed else {
             if promptIfMissing { promptInstallThunder() }
-            else { notice = String(localized: "没找到迅雷，「\(item.title)」继续由 IDM 下（设置里可关掉「自动交给迅雷」）") }
+            else { notice = String(localized: "没找到迅雷，「\(item.title)」继续由 IDM 下载。") }
             return
         }
         let dir = (item.location != nil && item.location != item.file ? item.location?.deletingLastPathComponent() : item.file?.deletingLastPathComponent())?.path

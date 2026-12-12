@@ -1293,7 +1293,7 @@ struct TaskRow: View {
                                         .foregroundStyle(Theme.tint)
                                 }
                                 .simultaneousGesture(TapGesture().onEnded {
-                                    SettingsNavigation.shared.requestedTab = .acceleration
+                                    SettingsNavigation.shared.requestedTab = .drives
                                     NSApp.activate(ignoringOtherApps: true)
                                 })
                                 .buttonStyle(.plain)
