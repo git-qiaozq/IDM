@@ -1,4 +1,4 @@
-<!-- 搜索关键词：下载工具, 全能下载器, Mac 下载工具, macOS 下载器, Windows 下载器, 磁力下载, 种子下载, BT 下载, ed2k, 迅雷替代, Mac 迅雷, IDM 替代, 下载没速度, 磁力 0 速度, 云盘离线, PikPak, 视频下载, 双语字幕, ASS 字幕, 网页音频下载, 网页音视频嗅探, B 站下载, YouTube 下载, 抖音下载, 小红书下载, 百度网盘, 阿里云盘, 夸克网盘, UC 网盘, GitHub 加速, Hugging Face 加速, 飞书文档, yt-dlp 图形界面, download manager, macos download manager, windows download manager, magnet downloader, torrent client, ed2k client, yt-dlp gui -->
+<!-- 搜索关键词：下载工具, 全能下载器, Mac 下载工具, macOS 下载器, 磁力下载, 种子下载, BT 下载, ed2k, 迅雷替代, Mac 迅雷, IDM 替代, 下载没速度, 磁力 0 速度, 云盘离线, PikPak, 视频下载, 双语字幕, ASS 字幕, 网页音频下载, 网页音视频嗅探, B 站下载, YouTube 下载, 抖音下载, 小红书下载, 百度网盘, 阿里云盘, 夸克网盘, UC 网盘, GitHub 加速, Hugging Face 加速, 飞书文档, yt-dlp 图形界面, download manager, macos download manager, magnet downloader, torrent client, ed2k client, yt-dlp gui -->
 <div align="center">
 
 <img src="docs/images/icon.png" width="96" alt="闪电全能下载图标">
@@ -7,17 +7,16 @@
 
 [Mac 定制版 · 高级设置与分支同步说明](CUSTOM.md)
 
-**免费开源、无广告的跨平台下载工具（macOS & Windows）**
+**免费开源、无广告的 macOS 下载工具**
 
 「闪电」在于快：多连接分段、镜像测速优选、冷门 BT 没速度自动转交迅雷或云盘离线；<br>
 「全能」在于全：**YouTube、X、新片场、B 站、抖音、Facebook、Instagram、小红书、微信视频号**，**百度 / 阿里 / 夸克 / UC 四大网盘**，**电影磁力 / BT 种子 / ed2k / HTTP 直链**，**音效网站与网页音视频嗅探**，以及 **飞书文档视频一键打包** 与 **Hugging Face 模型批量下载**——常见想下载的，一个软件全部搞定。
 
-[下载 Mac](https://github.com/chenmozhe008/shandian-download/releases/latest) · [下载 Windows](https://github.com/cgeek-dev/shandian-download/releases/latest) · [快速安装](#快速安装) · [English](README.en.md)
+[下载 Mac 正式版](https://github.com/chenmozhe008/shandian-download/releases/latest) · [快速安装](#快速安装) · [English](README.en.md)
 
 [![Release](https://img.shields.io/github/v/release/chenmozhe008/shandian-download?color=E0992F&label=Release)](https://github.com/chenmozhe008/shandian-download/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows)
 ![Chrome & Edge](https://img.shields.io/badge/Extension-Chrome%20%7C%20Edge-4285F4)
 
 <br>
@@ -34,7 +33,7 @@
 - **多连接提速，冷门资源不死等（闪电）**：HTTP 大文件自动分段并行、YouTube 4 路分片并发、**GitHub / Hugging Face** 公开文件自动测速选镜像并在中断时换站续传；磁力每次启动合并最新公开 tracker，冷门 BT 一直没速度时可自动转交本机迅雷或 PikPak 云盘离线，下完取回并清理云端副本。
 - **外语视频自动配中英双语字幕**：支持最高 4K 与仅音频，勾选字幕自动建独立文件夹；AI 模式先重排 YouTube 碎片断句并统一全片术语，输出带合理字号比例的 `.ass` 双语字幕，打开直接看，不和原英文轨冲突。
 - **浏览器扩展一键联动**：搭配 Chrome / Edge 完整版扩展，在网页上点一下就能发给闪电；支持网页音视频实时侦测与波形试听、页面直链批量抓取，以及网盘和飞书 / 轻雀文档的一键批量保存。
-- **双端轻量好用，自动分类资料库**：同时支持 **macOS（SwiftUI）** 与 **Windows（Tauri，由 [@cgeek-dev](https://github.com/cgeek-dev) 独立开发与维护）**，内置电影 / 视频 / 网盘 / 其他文件自动分类资料库、定时下载、一键更新、边下边播与合集文件抽屉，免费无广告、不限速。
+- **原生 Mac 应用**使用 SwiftUI 构建，资料库会将下载内容自动分为电影、视频、网盘和其他文件。你可以定时下载、管理合集，也可以边下边播。正式版支持一键更新。
 
 ---
 
@@ -42,8 +41,7 @@
 
 ### 1. 从 GitHub 下载最新版（推荐）
 
-- macOS 14 及以上：打开 [Mac 最新发布页](https://github.com/chenmozhe008/shandian-download/releases/latest)，在 Assets（附件）中选 Apple 芯片的 `AppleSilicon.zip`，或 Intel 芯片的 `Intel.zip`。解压后，把「闪电全能下载」拖进「应用程序」，双击打开。不确定芯片型号时，在苹果菜单里点「关于本机」。
-- Windows 10 / 11（x64）：打开 [Windows 最新发布页](https://github.com/cgeek-dev/shandian-download/releases/latest)，在 Assets 中下载以 `Windows-x64-setup.exe` 结尾的安装包，双击按提示安装。`Portable.zip` 是解压即可运行的便携版。
+需要 macOS 14 或更高版本。打开 [Mac 最新发布页](https://github.com/chenmozhe008/shandian-download/releases/latest)，在 Assets（附件）中选择与芯片对应的安装包。Apple 芯片选 `AppleSilicon.zip`，Intel 芯片选 `Intel.zip`。不确定芯片型号时，在苹果菜单里点「关于本机」。解压后，把「闪电全能下载」拖进「应用程序」，双击打开。
 
 Mac 首次打开若提示「无法验证开发者」，确认安装包来自本项目发布页后，前往「系统设置 → 隐私与安全性」，点「仍要打开」。[Apple 系统说明](https://support.apple.com/zh-cn/102445)
 
@@ -51,9 +49,9 @@ Mac 装好闪电就能直接用，下载 YouTube 等网站的高画质视频也�
 
 ### 2. 让 Agent 帮你安装
 
-Mac 和 Windows 共用下面这段指令。带本机终端或桌面操作能力的 Agent 可以代装，系统需要确认时由你操作。纯聊天助手可以给你下载链接和安装步骤。
+带本机终端或桌面操作能力的 Agent 可以代装，系统需要确认时由你操作。纯聊天助手可以给你下载链接和安装步骤。
 
-> 请帮我从闪电全能下载的 GitHub 项目页 https://github.com/chenmozhe008/shandian-download 安装最新正式版。先确认这台电脑的系统和芯片，再从首页对应的发布页选安装包。需要我确认系统提示时，请告诉我该点哪里。装好后检查应用能否打开，并告诉我怎样按需安装 Chrome 或 Edge 扩展。
+> 请帮我从闪电全能下载的 GitHub 项目页 https://github.com/chenmozhe008/shandian-download 安装最新正式版。先确认这台 Mac 的系统版本和芯片型号，再从发布页选择对应的安装包。需要我确认系统提示时，请告诉我该点哪里。装好后检查应用能否打开，并告诉我怎样按需安装 Chrome 或 Edge 扩展。
 
 ### Mac 视频合并与解析组件（FFmpeg / Deno）
 
@@ -148,22 +146,12 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 <img src="docs/images/workflow-batch.gif" alt="浏览器扩展批量抓取网页链接并加入下载队列" width="760">
 </div>
 
-### 4. 自动分类资料库、边下边播与 Windows 界面
+### 4. 自动分类资料库与边下边播
 
-已完成的任务按电影、视频、网盘、其他文件自动归类，支持**边下边播**、批量管理与合集文件抽屉；关掉窗口后仍在后台下载，托盘 / 菜单栏实时显示速度。
+已完成的任务按电影、视频、网盘、其他文件自动归类，支持**边下边播**、批量管理与合集文件抽屉。关掉窗口后仍在后台下载，菜单栏实时显示速度。
 
 <div align="center">
 <img src="docs/images/screenshot-library.png" alt="闪电全能下载：自动分类电影资料库" width="880">
-</div>
-
-Windows 版同样支持双语 ASS 样式自定义、合集管理与统一队列：
-
-| Windows 版 · 双语字幕样式预览 | Windows 版 · 合集与字幕状态 |
-| :---: | :---: |
-| <img src="docs/images/windows-subtitle-style.png" alt="Windows 版双语 ASS 样式预览" width="340"> | <img src="docs/images/windows-collection.png" alt="Windows 版合集管理与每集字幕状态" width="500"> |
-
-<div align="center">
-<img src="docs/images/windows-queue.png" alt="Windows 版下载队列：视频、合集、网盘与其他文件统一管理" width="840">
 </div>
 
 ### 5. 网盘文件批量下载
@@ -249,19 +237,18 @@ Windows 版同样支持双语 ASS 样式自定义、合集管理与统一队列�
 
 ### 从源码构建
 
-- **macOS**：
-  ```bash
-  swift build -c release          # 编译 SwiftUI 应用
-  ./script/build_engine.sh        # 编译定制版 Gopeed v1.9.3 内核（需 Go 环境）
-  ./script/build_app.sh package   # 打包为 dist/闪电全能下载.app
-  ```
-  下载内核补丁位于 `engine/shandian-gopeed-v1.9.3.patch`（含重启免重校验、全局限速、边下边播、限流退避重试等）。构建脚本中的路径请按本机环境调整。
-- **Windows**：详见 [windows/README.md](windows/README.md)。
+```bash
+swift build -c release          # 编译 SwiftUI 应用
+./script/build_engine.sh        # 编译定制版 Gopeed v1.9.3 内核（需 Go 环境）
+./script/build_app.sh package   # 打包为 dist/闪电全能下载.app
+```
+
+下载内核补丁位于 `engine/shandian-gopeed-v1.9.3.patch`（含重启免重校验、全局限速、边下边播、限流退避重试等）。构建脚本中的路径请按本机环境调整。
 
 ---
 
 ## 致谢与声明
 
-- **致谢**：[@cgeek-dev](https://github.com/cgeek-dev)（Windows 版开发与维护）· [Gopeed](https://github.com/GopeedLab/gopeed)（下载内核）· [yt-dlp](https://github.com/yt-dlp/yt-dlp)（视频解析）· [FFmpeg](https://ffmpeg.org)（音视频封装）
+- **致谢**：[Gopeed](https://github.com/GopeedLab/gopeed)（下载内核）· [yt-dlp](https://github.com/yt-dlp/yt-dlp)（视频解析）· [FFmpeg](https://ffmpeg.org)（音视频封装）
 - **声明**：本软件仅供个人下载有权获取的内容，请遵守各平台服务条款与当地法律法规；实际下载权限、画质、字幕轨与速度取决于目标站点及网络条件；使用在线 AI 字幕服务时，字幕文本会发送至你自行配置的服务商。README 截图与演示动图使用示例数据。
 - **许可证**：[GPL-3.0](LICENSE)

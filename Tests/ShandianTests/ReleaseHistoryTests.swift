@@ -4,7 +4,7 @@ import XCTest
 final class ReleaseHistoryTests: XCTestCase {
     func testPublishedAndDevelopmentSameVersionRemainDistinct() throws {
         let json = """
-        [{"tag_name":"v0.18.5","draft":false,"prerelease":false,"html_url":"https://github.com/example/releases/v0.18.5","published_at":"2026-11-02T00:00:00Z","body":"## 更新内容\n\n- 正式版内容"}, {"tag_name":"win-v1.0","draft":false,"prerelease":true}]
+        [{"tag_name":"v0.18.5","draft":false,"prerelease":false,"html_url":"https://github.com/example/releases/v0.18.5","published_at":"2026-11-02T00:00:00Z","body":"## 更新内容\n\n- 正式版内容"}, {"tag_name":"v0.18.6","draft":false,"prerelease":true,"html_url":"https://github.com/example/releases/v0.18.6"}]
         """.replacingOccurrences(of: "\n\n- 正式版内容", with: "\\n\\n- 正式版内容")
         let online = try XCTUnwrap(ReleaseHistory.online(Data(json.utf8)))
         let local = ReleaseHistory.local("## 0.18.5 · 2026-11-02（开发版）\n- 本机改动", includeDevelopment: true)

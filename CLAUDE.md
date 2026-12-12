@@ -54,7 +54,7 @@
 - 「关于 → 介绍」的优势卡在 `AboutView.swift` 的 `IntroPage`，只写实测过的数据（下面「测速记录」），竞品只写查证过的事实
 
 ## 检查更新与一键更新（10-29 加，沿用小清）
-- 机制和验证方法见 `docs/internals.md`「检查更新与一键更新」；Release 不含预发布，`win-v…` 不会被当成 Mac 新版
+- 机制和验证方法见 `docs/internals.md`「检查更新与一键更新」。应用只检查正式版。
 
 - **发版 tag 必须是 `v<版本>`、附件名照现在的格式**，否则一键更新找不到包 / 比较不出版本
 - **⚠️ 测试副本别用临时签名在本机跑**（10-29 踩坑）：系统把它当新 App，反复弹「想访问文件」框、点了也过不去，而且和正式版同时开会抢端口。要测就先退出正式版、副本用开发证书签名，测完立刻关掉、`lsregister -u` 注销、移到废纸篓
@@ -106,7 +106,7 @@
 
 上游 GitHub **公开**库 `chenmozhe008/shandian-download`（10-28 建，10-29 用户同意公开，分支 master，GPL-3.0——内核基于 Gopeed GPL-3.0，只能用 GPL）。推送仍按全局红线先问用户
 - 发版收尾：本机换成发布的正式包（`/Applications`，不带开发版标记、签名和别人一样，11-05 用户定）；之后要改才再装开发版。发布签名备份在移动硬盘 `DevData/ShandianBuild/release-signing-backup/`
-- 发布：**M 芯片和 Intel 分开出包**（10-29 用户定：通用包内核翻倍，且用户习惯按芯片选）。`script/build_engine.sh` 一次编出 `gopeed-shandian-arm64` / `-amd64`；`ARCH=arm64|x86_64 script/build_app.sh package` 按芯片打包（本机以外的芯片在 `dist/<芯片>/`）。`output/release/<版本>/<芯片>/` 里拷 App（`ditto`，Release 说明写在 `output/release/<版本>/notes.md`；旧版本目录发版后移到废纸篓），**`script/release_sign.sh <App>` 改用共用的固定自签名证书再打包**（`tools/mac-app-workflow/release-sign.sh`）（本机 Apple Development 证书带用户邮箱不能外发；ad-hoc 每次更新都会让辅助功能授权失效。私钥在 `~/Library/Application Support/ShandianRelease/`，不进仓库，丢了可重建但用户要再授权一次），`ditto -c -k --keepParent` 打 zip，`gh release create v<版本>`。**附件名 `Shandian-<版本>-AppleSilicon.zip` / `Shandian-<版本>-Intel.zip`**（英文，中文名会被 GitHub 改成 default.zip；以后 Windows 照此加 `-Windows-x64`）。v0.16.0 首个公开版，v0.17.0 起分芯片
+- 发布：**M 芯片和 Intel 分开出包**（10-29 用户定：通用包内核翻倍，且用户习惯按芯片选）。`script/build_engine.sh` 一次编出 `gopeed-shandian-arm64` / `-amd64`；`ARCH=arm64|x86_64 script/build_app.sh package` 按芯片打包（本机以外的芯片在 `dist/<芯片>/`）。`output/release/<版本>/<芯片>/` 里拷 App（`ditto`，Release 说明写在 `output/release/<版本>/notes.md`；旧版本目录发版后移到废纸篓），**`script/release_sign.sh <App>` 改用共用的固定自签名证书再打包**（`tools/mac-app-workflow/release-sign.sh`）（本机 Apple Development 证书带用户邮箱不能外发；ad-hoc 每次更新都会让辅助功能授权失效。私钥在 `~/Library/Application Support/ShandianRelease/`，不进仓库，丢了可重建但用户要再授权一次），`ditto -c -k --keepParent` 打 zip，`gh release create v<版本>`。**附件名 `Shandian-<版本>-AppleSilicon.zip` / `Shandian-<版本>-Intel.zip`**（英文，中文名会被 GitHub 改成 default.zip）。v0.16.0 首个公开版，v0.17.0 起分芯片
 - **install.sh 按附件名后缀 `-AppleSilicon.zip` / `-Intel.zip` 选包**（芯片用 `hw.optional.arm64` 判断，Rosetta 终端下 `uname -m` 不准）：发版改附件名要同步改脚本，否则一行命令安装失效
 - Intel 版是尽力支持：发版前用 Rosetta 跑 Intel 内核实测（另开端口 9998、BT 6882，下一个公开文件 + Sintel 磁力）。本机升到 macOS 27 后没有 Rosetta，就只能编译不能实测，届时跟用户商量是否停掉 Intel 版
 - 公开页面别放下载记录截图（有片名）；README 的安装步骤要和 App 里「浏览器扩展」窗口的按钮文字一致；对外数字用测速记录里的区间（磁力起速 5–18 秒），别挑最有利的单值，不带竞品对比

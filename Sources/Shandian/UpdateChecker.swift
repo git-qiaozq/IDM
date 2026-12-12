@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 
-/// 检查更新与一键更新（沿用小清）：每天最多查一次 GitHub 最新正式版（不含预发布，Windows 的 `win-v…` 不算）。
+/// 每天最多自动检查一次 GitHub 上的最新正式版，忽略预发布版本。
 /// 有新版时在 App 里下载本机芯片对应的安装包（显示进度）→ 对 GitHub 给的 SHA-256 → 核对 bundle id、版本号和签名 →
 /// 旧版移到废纸篓、新版放回原处（没有写权限时走系统授权框） → 退出（任务先暂停）后重新打开，下载自动续上。
 /// App 自己下载的文件不带隔离标记，Gatekeeper 不会拦新版
@@ -124,7 +124,7 @@ final class UpdateChecker: ObservableObject {
         return releaseFromPage(page)
     }
 
-    /// 从 GitHub `releases.atom` 提取所有纯正式版 macOS 版本号（忽略 `-windows`、`rc`、`beta` 等），按版本号降序返回。
+    /// 从 GitHub `releases.atom` 提取正式版的纯数字版本号，按版本号降序返回。
     nonisolated static func parseAtomVersions(_ data: Data) -> [String] {
         final class AtomLinkCollector: NSObject, XMLParserDelegate {
             var inEntry = false

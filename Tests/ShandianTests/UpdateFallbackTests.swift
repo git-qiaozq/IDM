@@ -9,7 +9,7 @@ struct UpdateFallbackTests {
         <feed xmlns="http://www.w3.org/2005/Atom">
           <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.22.2"/></entry>
           <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.22.10"/></entry>
-          <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.2.15-windows"/></entry>
+          <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.23.0-beta"/></entry>
           <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.23.0-rc1"/></entry>
           <entry><link href="https://github.com/chenmozhe008/shandian-download/releases/tag/v0.22.6"/></entry>
         </feed>

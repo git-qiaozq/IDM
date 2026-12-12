@@ -26,8 +26,8 @@ class InstallerTests(unittest.TestCase):
                 "curl": '''if [[ "$*" == *api.github.com* ]]; then
   if [[ "$TEST_FAIL" == network ]]; then exit 22
   elif [[ "$TEST_FAIL" == no_assets ]]; then echo '{"assets": []}'; exit 0
-  elif [[ "$TEST_FAIL" == windows_only ]]; then
-    url='https://github.com/chenmozhe008/shandian-download/releases/download/v1/Shandian-1-Windows-x64.zip'
+  elif [[ "$TEST_FAIL" == intel_only ]]; then
+    url='https://github.com/chenmozhe008/shandian-download/releases/download/v1/Shandian-1-Intel.zip'
   elif [[ "$TEST_FAIL" == legacy ]]; then
     url='https://github.com/chenmozhe008/shandian-download/releases/download/v0.16.0/Shandian-0.16.0.zip'
   elif [[ "$TEST_FAIL" == wrong_host ]]; then
@@ -101,8 +101,8 @@ if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
         self.assertEqual((old, new, backups, stages), (True, False, 0, []))
         self.assertIn("已恢复原来的应用", stderr)
 
-    def test_windows_package_is_not_a_mac_fallback(self):
-        status, old, new, backups, stages, _ = self.run_install("windows_only")
+    def test_apple_silicon_rejects_intel_only_release(self):
+        status, old, new, backups, stages, _ = self.run_install("intel_only")
         self.assertNotEqual(status, 0)
         self.assertEqual((old, new, backups, stages), (True, False, 0, []))
 

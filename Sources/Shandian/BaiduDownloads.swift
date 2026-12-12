@@ -229,7 +229,7 @@ final class BaiduDownloads {
             let hex = Array("0123456789abcdef".utf8)
             if bytes.allSatisfy(hex.contains) { return String(decoding: bytes, as: UTF8.self) }
 
-            // bdpan can return the alternate checksum format also handled by Windows.
+            // bdpan can also return an encoded MD5 with a non-hex digit at index 9.
             var digest = [UInt8](repeating: 0, count: 32)
             for (index, byte) in bytes.enumerated() {
                 let digit: Int

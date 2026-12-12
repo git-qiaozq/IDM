@@ -4,16 +4,15 @@
 
 # Shandian Download Manager
 
-**Free, ad-free, open-source download manager for macOS & Windows**
+**Free, ad-free, open-source download manager for macOS**
 
 Built to be **fast** (multi-connection HTTP, mirror racing, stalled-BT auto-rescue) and **versatile** (**YouTube, X, Bilibili, Douyin, Facebook, Instagram, Xiaohongshu, Xinpianchang, WeChat Channels**, **Baidu / Aliyun / Quark / UC Drives**, **torrents & magnets**, **Hugging Face model repos**, **Feishu Docs batch media**, and **web audio/video sniffing** — all in one app).
 
-[Download for Mac](https://github.com/chenmozhe008/shandian-download/releases/latest) · [Download for Windows](https://github.com/cgeek-dev/shandian-download/releases/latest) · [Quick Install](#quick-install) · [简体中文](README.md)
+[Download for Mac](https://github.com/chenmozhe008/shandian-download/releases/latest) · [Quick Install](#quick-install) · [简体中文](README.md)
 
 [![Release](https://img.shields.io/github/v/release/chenmozhe008/shandian-download?color=E0992F&label=Release)](https://github.com/chenmozhe008/shandian-download/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows)
 ![Chrome & Edge](https://img.shields.io/badge/Extension-Chrome%20%7C%20Edge-4285F4)
 
 <br>
@@ -30,7 +29,7 @@ Built to be **fast** (multi-connection HTTP, mirror racing, stalled-BT auto-resc
 - **Fast by default, even on stalled torrents**: Multi-connection HTTP chunking, 4-way concurrent video fragments, automatic mirror racing for **GitHub & Hugging Face** with failover resume, fresh BitTorrent trackers with a fixed port, and automatic route switching to local Thunder or PikPak cloud offline when a torrent stalls at 0%.
 - **4K video with clean bilingual ASS subtitles**: Automatically saves video and subtitles into a dedicated folder. AI mode re-segments fragmented YouTube captions, keeps terminology consistent across the video, and writes a single styled bilingual `.ass` file ready to play without track conflicts.
 - **One-click browser extension**: Click once in Chrome or Edge to send videos, cloud drive files, Feishu/Qingque attachments, sniffed web audio (with waveform preview), or bulk page links straight to Shandian.
-- **Native on macOS & Windows**: Built with **SwiftUI on macOS** and **Tauri on Windows** (independently maintained by [@cgeek-dev](https://github.com/cgeek-dev)). Includes auto-sorted libraries, stream-while-downloading, scheduled downloads, collection drawers, and one-click updates — completely free and ad-free.
+- The **native Mac app** uses SwiftUI and automatically sorts downloads into movies, videos, cloud drive files, and other files. You can schedule downloads, manage collections, and watch videos while they download. Release builds support one-click updates.
 
 ---
 
@@ -38,8 +37,7 @@ Built to be **fast** (multi-connection HTTP, mirror racing, stalled-BT auto-resc
 
 ### 1. Download the latest release (recommended)
 
-- macOS 14 or later. Open the [latest Mac release](https://github.com/chenmozhe008/shandian-download/releases/latest) and look under Assets. Choose the ZIP ending in `AppleSilicon.zip` for an M-series Mac or `Intel.zip` for an Intel Mac. Unzip it, drag Shandian into Applications, and open it. Check Apple menu → About This Mac if you’re unsure which chip you have.
-- Windows 10 or 11 (x64). Open the [latest Windows release](https://github.com/cgeek-dev/shandian-download/releases/latest) and download the file ending in `Windows-x64-setup.exe` under Assets. Double-click it and follow the setup prompts. The `Portable.zip` option runs after extraction.
+Shandian requires macOS 14 or later. Open the [latest Mac release](https://github.com/chenmozhe008/shandian-download/releases/latest) and look under Assets. Choose the ZIP ending in `AppleSilicon.zip` for an M-series Mac or `Intel.zip` for an Intel Mac. Check Apple menu → About This Mac if you’re unsure which chip you have. Unzip the file, drag Shandian into Applications, and open it.
 
 If macOS cannot verify the developer on first launch, confirm you downloaded the app from this project’s release page. Then open System Settings → Privacy & Security and choose Open Anyway. [Apple's instructions](https://support.apple.com/en-us/102445)
 
@@ -47,9 +45,9 @@ You can start using Shandian as soon as it’s installed, including high-quality
 
 ### 2. Ask an agent to install it
 
-Use the same prompt on Mac and Windows. An agent with local terminal or desktop access can handle the installation and tell you when to confirm a system prompt. A chat-only assistant can provide the correct download link and steps.
+An agent with local terminal or desktop access can handle the installation and tell you when to confirm a system prompt. A chat-only assistant can provide the correct download link and steps.
 
-> Install the latest stable version of Shandian Download Manager from its GitHub project page, https://github.com/chenmozhe008/shandian-download. Check this computer’s operating system and chip, then choose the correct installer from the corresponding release page. Tell me what to click if the system needs my confirmation. Verify that the app opens and show me how to install its Chrome or Edge extension if I need it.
+> Install the latest stable version of Shandian Download Manager from its GitHub project page, https://github.com/chenmozhe008/shandian-download. Check the macOS version and chip on this Mac, then choose the matching package from the release page. Tell me what to click if the system needs my confirmation. Verify that the app opens and show me how to install its Chrome or Edge extension if I need it.
 
 ### Mac video merging and parsing components (FFmpeg / Deno)
 
@@ -144,20 +142,12 @@ When a magnet or BitTorrent task has no active peers and stalls at 0%, Shandian 
 <img src="docs/images/workflow-batch-en.gif" alt="Bulk-extract links from a web page and queue downloads" width="760">
 </div>
 
-### 4. Auto-Sorted Library, Stream While Downloading & Windows UI
+### 4. Auto-Sorted Library & Streaming While Downloading
 
-Completed tasks are organized into Movies, Videos, Cloud Drive, and Other Files, with **stream-while-downloading**, multi-select batch actions, folder drawers, and menu-bar / tray speed monitoring.
+Completed tasks are organized into Movies, Videos, Cloud Drive, and Other Files, with **stream-while-downloading**, multi-select batch actions, folder drawers, and live download speeds in the menu bar.
 
 <div align="center">
 <img src="docs/images/screenshot-library.png" alt="Shandian: auto-sorted movie library" width="880">
-</div>
-
-| Windows · Bilingual ASS Style Preview | Windows · Collection & Subtitle Status |
-| :---: | :---: |
-| <img src="docs/images/windows-subtitle-style.png" alt="Windows bilingual ASS style preview" width="340"> | <img src="docs/images/windows-collection.png" alt="Windows collection list and subtitle status" width="500"> |
-
-<div align="center">
-<img src="docs/images/windows-queue.png" alt="Windows download queue: videos, collections, cloud drives and files" width="840">
 </div>
 
 ### 5. Batch Downloads from a Cloud Drive
@@ -243,19 +233,18 @@ Shandian ships a local-only MCP server so AI tools can add downloads, inspect pr
 
 ### Building from Source
 
-- **macOS**:
-  ```bash
-  swift build -c release          # Build SwiftUI app
-  ./script/build_engine.sh        # Build patched Gopeed v1.9.3 engine (requires Go)
-  ./script/build_app.sh package   # Package dist/闪电全能下载.app
-  ```
-  The patched engine diff lives in `engine/shandian-gopeed-v1.9.3.patch` (skip re-verification on relaunch, global speed limit, stream-while-downloading, HTTP backoff/retry). Adjust local paths in the build scripts for your machine.
-- **Windows**: See [windows/README.md](windows/README.md).
+```bash
+swift build -c release          # Build SwiftUI app
+./script/build_engine.sh        # Build patched Gopeed v1.9.3 engine (requires Go)
+./script/build_app.sh package   # Package dist/闪电全能下载.app
+```
+
+The patched engine diff lives in `engine/shandian-gopeed-v1.9.3.patch` (skip re-verification on relaunch, global speed limit, stream-while-downloading, HTTP backoff/retry). Adjust local paths in the build scripts for your machine.
 
 ---
 
 ## Credits & License
 
-- **Credits**: [@cgeek-dev](https://github.com/cgeek-dev) (Windows edition) · [Gopeed](https://github.com/GopeedLab/gopeed) (download engine) · [yt-dlp](https://github.com/yt-dlp/yt-dlp) (video extraction) · [FFmpeg](https://ffmpeg.org) (muxing)
+- **Credits**: [Gopeed](https://github.com/GopeedLab/gopeed) (download engine) · [yt-dlp](https://github.com/yt-dlp/yt-dlp) (video extraction) · [FFmpeg](https://ffmpeg.org) (muxing)
 - **Notice**: Download only content you have the right to access, and follow each site's terms of service and applicable laws. Availability, quality, subtitle tracks, and speeds depend on the target service and your network. When using an online AI subtitle provider, subtitle text is sent to the provider you configure. Screenshots and demos use sample data.
 - **License**: [GPL-3.0](LICENSE)

@@ -2,10 +2,6 @@ name: macOS 版 Bug 反馈 / Bug Report
 description: 反馈 macOS 版闪电全能下载的使用问题或异常
 labels: ["bug", "macos"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        感谢反馈！如果你使用的是 **Windows 版**，请返回上一页选择「Windows 版问题反馈」。
   - type: input
     id: version
     attributes:

@@ -1,7 +1,7 @@
 import Foundation
 
 /// GitHub 与 Hugging Face 公开文件加速站测速与失败换站。
-/// 部分链接识别、请求头过滤与两轮测速思路参考自 Ghost Downloader (GPL-3.0) 及本项目 Windows 版 `ghmirror.rs`。
+/// 部分链接识别、请求头过滤与两轮测速思路参考自 Ghost Downloader (GPL-3.0)。
 ///
 /// - GitHub 公开文件：走「加速站 + / + 原链接」
 /// - Hugging Face 公开 resolve 直链：替换域名为 `https://hf-mirror.com`

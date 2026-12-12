@@ -129,7 +129,7 @@
 
 ## 检查更新与一键更新
 
-- `UpdateChecker`：每天最多一次读 GitHub `releases/latest`（不含预发布，所以 Windows 的 `win-v…` 不会被当成 Mac 新版），一天内用缓存的结果
+- `UpdateChecker` 每天最多自动查询一次 GitHub `releases/latest`，只检查正式版，一天内复用有效的缓存结果。
 - 有新版：侧栏底部显示「立即升级」→ 点击后按芯片下载 `Shandian-<版本>-AppleSilicon.zip` / `-Intel.zip`（按钮变进度条）→ 对 GitHub 资产 `digest`（sha256）→ 解压 → 核对 bundle id、版本号、签名 → 正在运行的旧版 `trashItem` 进废纸篓 → 新版放回原处 → 退出（`shutdown` 暂停任务、记下续传）→ sh 等进程退出后 `open`。失败先给「重试」，「前往下载页面」只作最后手段。**不另加一行**（侧栏高度别动）
 - 11-04 用户定：侧栏「关于」右边的「立即升级」点一下直接开始，不弹确认框；菜单「检查更新…」仍弹更新说明
 - API 不通或被限流（国内不开代理、代理节点共用 IP）时，用发布页跳转拿版本号，安装包地址按固定附件名拼出来，不再把人送去网页；这条路没有 digest，靠 HTTPS + bundle id + 版本号 + 签名校验。接口有结果时仍对 digest

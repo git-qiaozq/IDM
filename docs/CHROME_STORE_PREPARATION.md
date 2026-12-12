@@ -1,6 +1,6 @@
 # Chrome 商店版上架准备
 
-更新：2026-11-04。Chrome、Edge 商店页均已上线（名称 Shandian Download Manager），README 已写明两个版本的区别和链接；商店签名包尚未实测。Windows 暂不处理。
+更新：2026-11-04。Chrome、Edge 商店页均已上线（名称 Shandian Download Manager），README 已写明完整版与商店版扩展的区别和链接。商店签名包尚未实测。
 
 ## 0.2.0 待提交（2026-11-06）
 
