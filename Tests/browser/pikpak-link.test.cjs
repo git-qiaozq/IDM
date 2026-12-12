@@ -13,6 +13,7 @@ async function run(accept) {
   const ctx = {localStorage, document, alert: () => {}, setTimeout, fetch: async () => ({ok:accept, json:async()=>({ok:accept})})};
   ctx.chrome = {scripting: {executeScript: async ({func,args=[]}) => [{result:func(...args)}]}};
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync('browser-extension/i18n.js', 'utf8'), ctx);
   vm.runInContext(code, ctx);
   const result = await ctx.linkPikPak(1);
   assert.equal(result, accept);
