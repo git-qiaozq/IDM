@@ -1,6 +1,6 @@
 # Mac 定制版维护
 
-本仓库的 `master` 跟随[官方主线](https://github.com/chenmozhe008/shandian-download/tree/master)。日常开发和安装使用 `custom`。可以直接在 GitHub 上[查看定制改动](https://github.com/git-qiaozq/IDM/compare/master...custom)，待合入的官方更新以本地检查结果为准。
+`main` 是独立维护的默认分支，日常开发和安装都使用它。`upstream` 分支跟随[官方主线](https://github.com/chenmozhe008/shandian-download/tree/master)，仅用于同步和比较。可以在 GitHub 上[查看主线的定制改动](https://github.com/git-qiaozq/IDM/compare/upstream...main)。
 
 ## 高级设置
 
@@ -24,32 +24,42 @@
 
 闪电按目标域名或 IP 地址分流。已识别的国内站点、内网地址和本机服务不使用显式代理，其他公网 HTTP 和 HTTPS 地址交给代理客户端按规则选择出口。未收录的国内域名也会交给代理客户端判断。磁力和 BT 连接不使用此代理，网页上的种子文件仍按下载网址分流。TUN 和系统路由继续有效。外部浏览器及独立程序仍使用各自的网络设置。
 
-## 查看与合并
+## 只同步官方分支
 
-在仓库根目录运行以下命令。脚本会在缺少 `upstream` 时添加官方仓库。新克隆的仓库先用 `git switch custom` 切换到定制分支。
+在 `main` 上运行以下命令即可。脚本会从官方远端 `upstream` 获取 `master`，快进本地 `upstream` 分支，再将它推送到自己的 `origin/upstream`。首次运行时若缺少官方远端，脚本会自动添加。
+
+```sh
+./script/sync_upstream.py --mirror --push
+```
+
+此操作会保留工作区、暂存区和 `main` 上的提交，包括尚未推送的改动。去掉 `--push` 只更新本地分支。如本地或 fork 的 `upstream` 有独立提交，脚本会停止，保留这些提交。
+
+## 查看差异与按需合并
+
+以下命令只预览官方更新。
 
 ```sh
 ./script/sync_upstream.py
 ```
 
-默认只获取官方更新，列出还没合并的提交和本地定制文件。要看两侧的具体差异，分别执行以下命令。
+脚本会列出尚未合入 `main` 的官方提交和本地改动文件。要看两侧的具体差异，分别执行以下命令。
 
 ```sh
-git diff custom...upstream/master
-git diff upstream/master...custom
+git diff main...upstream/master
+git diff upstream/master...main
 ```
 
-确认要合并后，在干净的 `custom` 分支执行以下命令。
+只有决定将官方改动合入主线后，才在干净的 `main` 分支执行以下命令。
 
 ```sh
 ./script/sync_upstream.py --merge --push
 ```
 
-脚本合并官方代码并运行测试，成功后生成保留双方历史的合并提交。它只快进 `master`，最后将两个分支一起推送到 `origin`。去掉 `--push` 可以只更新本地。本机正在使用的应用会保持原样。
+脚本将官方代码合入 `main` 并运行测试，成功后生成保留双方历史的合并提交。随后快进 `upstream`，最后将两个分支一起推送到 `origin`。去掉 `--push` 可以只更新本地。本机正在使用的应用会保持原样。
 
 ## 更新本机安装
 
-定制版会提示官方新版本，打开提示可以阅读发布说明。官方安装包会覆盖定制功能，更新定制版请从源码构建。
+定制版会提示官方新版本，打开提示可以阅读发布说明。官方安装包会覆盖定制功能。单独更新本机定制版时，在 `main` 上按 [开发版安装说明](AGENTS.md) 更新版本、记录改动并测试，运行 `./script/build_app.sh --install-dev` 即可。
 
 需要合并、安装并推送时，在同一条命令中加入 `--install` 和本次用户能感知的中英文更新说明。下面的两段文字需要按本次实际变更填写。
 
@@ -57,7 +67,7 @@ git diff upstream/master...custom
 ./script/sync_upstream.py --merge --push --install '本次中文更新说明' 'Release note in English'
 ```
 
-只有安装时才递增本地开发版号并添加更新记录。脚本使用本机已安装版本、当前源码和上游版本三者中较大的版本号作为起点。合并已经完成时，也可以单独再运行一次带 `--install` 的命令。安装前会等待闪电正常退出。使用仓库自带的安装脚本时，旧应用保存在 `~/Library/Application Support/ShandianDownload-Backups/`。如需恢复，退出应用，将备份复制到「应用程序」并去掉文件名末尾的 `.backup`。
+只有安装时才递增本地开发版号并添加更新记录。同步脚本使用本机已安装版本、当前源码和上游版本三者中较大的版本号作为起点。安装前会等待闪电正常退出。使用仓库自带的安装脚本时，旧应用保存在 `~/Library/Application Support/ShandianDownload-Backups/`。如需恢复，退出应用，将备份复制到「应用程序」并去掉文件名末尾的 `.backup`。
 
 完整 Xcode 可运行所有 Swift 测试。仅有命令行工具且缺少 XCTest 时，`./script/test_custom.sh` 会明确提示并运行 Swift Testing 测试。首次在 Apple 芯片 Mac 上构建时，会在本地缓存中准备下载内核和相关工具。可用 `python3 Tests/sync_upstream_test.py` 在临时仓库演练同步。
 

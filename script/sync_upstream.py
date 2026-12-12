@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""查看或合并官方更新。master 只快进，定制提交始终留在 custom。"""
+"""默认预览官方更新。upstream 只快进，只有显式指定 --merge 才合入 main。"""
 import argparse
 import datetime
 import os
@@ -11,7 +11,10 @@ import sys
 import tempfile
 
 UPSTREAM = "https://github.com/chenmozhe008/shandian-download.git"
-TIP = "upstream/master"
+# 本地分支与官方远端同名，用完整引用区分 upstream 和 upstream/HEAD。
+TIP = "refs/remotes/upstream/master"
+MIRROR = "refs/heads/upstream"
+MAIN = "refs/heads/main"
 BUILD = "script/build_app.sh"
 LOGS = ("CHANGELOG.md", "CHANGELOG.en.md")
 VERSION = re.compile(r'APP_VERSION="(\d+\.\d+\.\d+)"')
@@ -93,50 +96,41 @@ def prepare_install(notes):
     run("git", "add", BUILD, *LOGS)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--merge", action="store_true", help="合并到本地 custom，测试并快进 master")
-    parser.add_argument("--push", action="store_true", help="合并成功后同时推送两个分支到 origin")
-    parser.add_argument("--install", nargs=2, metavar=("中文更新说明", "英文更新说明"),
-                        help="递增版本并在测试后安装开发版")
-    args = parser.parse_args()
-    if (args.push or args.install) and not args.merge:
-        parser.error("推送或安装时请同时指定 --merge")
-    if args.install and any(not n.strip() or '\n' in n or '`' in n or '**' in n for n in args.install):
-        parser.error("请分别提供一句中文和英文更新说明，不使用标记。")
-
-    os.chdir(Path(__file__).resolve().parents[1])
-    if "upstream" not in git("remote").splitlines():
-        run("git", "remote", "add", "upstream", UPSTREAM)
-    run("git", "fetch", "--no-tags", "upstream", "master:refs/remotes/upstream/master")
-    base = git("merge-base", "custom", TIP).strip()
-    print("尚未合入的官方提交", flush=True)
-    run("git", "log", "--oneline", "custom.." + TIP)
-    print("定制分支相对共同祖先的改动", flush=True)
-    run("git", "diff", "--stat", base, "custom")
-    pending = not ancestor(TIP, "custom")
+def preview():
+    base = git("merge-base", MAIN, TIP).strip()
+    print("尚未合入 main 的官方提交", flush=True)
+    run("git", "log", "--oneline", MAIN + ".." + TIP)
+    print("main 相对共同祖先的改动", flush=True)
+    run("git", "diff", "--stat", base, MAIN)
+    pending = not ancestor(TIP, MAIN)
     if not pending:
-        print("已包含官方最新提交。")
+        print("main 已包含官方最新提交。")
     elif re.search(r"(?im)^\+[^+].*(代理|proxy)", git("diff", "-U0", base, TIP, "--", "Sources/Shandian")):
         print("官方也有代理改动，请比较功能和测试结果，确认覆盖后再移除重复实现。", flush=True)
-    if not args.merge:
-        return
+    return base, pending
 
-    if git("branch", "--show-current").strip() != "custom" or git("status", "--porcelain"):
-        sys.exit("请先保存本地改动并切到干净的 custom 分支。")
+
+def check_branches(args):
+    if args.merge and (git("branch", "--show-current").strip() != "main" or git("status", "--porcelain")):
+        sys.exit("请先保存本地改动并切到干净的 main 分支。")
     if args.push:
-        destination = git("remote", "get-url", "--push", "origin").strip()
-        if destination == git("remote", "get-url", "upstream").strip() or re.search(
-                r"[:/]chenmozhe008/shandian-download(?:\.git)?/?$", destination, re.I):
-            sys.exit("origin 指向官方仓库，请将它改成自己的复刻仓库后再推送。")
-    run("git", "fetch", "--no-tags", "origin")
-    refs = git("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin").splitlines()
-    if "origin/custom" in refs and not ancestor("origin/custom", "custom"):
-        sys.exit("远端 custom 有本地尚未包含的提交，请先同步该分支。")
-    for ref in ("master", "origin/master"):
+        official = git("remote", "get-url", "upstream").strip()
+        for destination in git("remote", "get-url", "--push", "--all", "origin").splitlines():
+            if destination == official or re.search(
+                    r"[:/]chenmozhe008/shandian-download(?:\.git)?/?$", destination, re.I):
+                sys.exit("origin 指向官方仓库，请将它改成自己的复刻仓库后再推送。")
+    if args.merge or args.push:
+        run("git", "fetch", "--no-tags", "origin")
+    refs = git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin").splitlines()
+    if args.merge and "refs/remotes/origin/main" in refs and not ancestor("refs/remotes/origin/main", MAIN):
+        sys.exit("远端 main 有本地尚未包含的提交，请先同步该分支。")
+    for ref in (MIRROR, "refs/remotes/origin/upstream"):
         if ref in refs and not ancestor(ref, TIP):
             sys.exit(ref + " 有独立提交，已停止以保留历史。")
 
+
+def merge_main(args):
+    base, pending = preview()
     if pending:
         result = subprocess.run(["git", "merge", "--no-ff", "--no-commit", TIP])
         if result.returncode and not git("ls-files", "-u"):
@@ -151,12 +145,42 @@ def main():
         run("./script/test_custom.sh")
         if pending or args.install:
             run("git", "commit", "-m", "合并官方更新并保留定制功能" if pending else "更新定制开发版及中英文更新记录")
-    # 本地 fetch 使用普通快进检查，也会拒绝改写在其他工作树中检出的 master。
-    run("git", "fetch", "--no-tags", ".", "refs/remotes/upstream/master:refs/heads/master")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--mirror", action="store_true", help="只快进 upstream，不合并或推送 main")
+    action.add_argument("--merge", action="store_true", help="合并到 main，测试并快进 upstream")
+    parser.add_argument("--push", action="store_true", help="将所选操作涉及的分支推送到 origin")
+    parser.add_argument("--install", nargs=2, metavar=("中文更新说明", "英文更新说明"),
+                        help="合并时递增版本并在测试后安装开发版")
+    args = parser.parse_args()
+    if args.push and not (args.mirror or args.merge):
+        parser.error("推送时请指定 --mirror 或 --merge")
+    if args.install and not args.merge:
+        parser.error("安装时请同时指定 --merge")
+    if args.install and any(not n.strip() or '\n' in n or '`' in n or '**' in n for n in args.install):
+        parser.error("请分别提供一句中文和英文更新说明，不使用标记。")
+
+    os.chdir(Path(__file__).resolve().parents[1])
+    if "upstream" not in git("remote").splitlines():
+        run("git", "remote", "add", "upstream", UPSTREAM)
+    run("git", "fetch", "--no-tags", "upstream", "refs/heads/master:" + TIP)
+    if not (args.mirror or args.merge):
+        preview()
+        return
+
+    check_branches(args)
+    if args.merge:
+        merge_main(args)
+    # 本地 fetch 只允许快进，并拒绝改写其他工作树中检出的分支。
+    run("git", "fetch", "--no-tags", ".", TIP + ":" + MIRROR)
     if args.install:
         run("./script/build_app.sh", "--install-dev")
     if args.push:
-        run("git", "push", "--atomic", "origin", "master:master", "custom:custom")
+        branches = [MIRROR, MAIN] if args.merge else [MIRROR]
+        run("git", "push", "--atomic", "--no-follow-tags", "origin", *(f"{ref}:{ref}" for ref in branches))
 
 
 if __name__ == "__main__":

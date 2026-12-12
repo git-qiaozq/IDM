@@ -24,12 +24,12 @@ class SyncTests(unittest.TestCase):
         root = Path(directory.name)
         self.repo = root / "work"
         self.repo.mkdir()
-        self.git("init", "-b", "master")
+        self.git("init", "-b", "upstream")
         self.git("config", "user.name", "测试")
         self.git("config", "user.email", "test@example.org")
         self.git("config", "commit.gpgsign", "false")
         for remote in ("origin", "upstream"):
-            self.git("init", "--bare", str(root / remote))
+            self.git("init", "--bare", "-b", "main" if remote == "origin" else "master", str(root / remote))
             self.git("remote", "add", remote, str(root / remote))
         scripts = self.repo / "script"
         scripts.mkdir()
@@ -46,12 +46,12 @@ class SyncTests(unittest.TestCase):
         self.feature.write_text("默认连接\n")
         self.git("add", ".")
         self.git("commit", "-m", "初版")
-        self.git("push", "origin", "master")
+        self.git("push", "origin", "refs/heads/upstream")
         self.git("branch", "official")
-        self.git("switch", "-c", "custom")
+        self.git("switch", "-c", "main")
         self.feature.write_text("定制代理\n")
         self.advance("99.0.1", "定制")
-        self.git("push", "origin", "custom")
+        self.git("push", "origin", "main")
 
     def advance(self, number, note):
         self.build.write_text(re.sub(r'APP_VERSION="[^"]+"', f'APP_VERSION="{number}"', self.build.read_text()))
@@ -65,21 +65,76 @@ class SyncTests(unittest.TestCase):
             self.feature.write_text("官方代理\n")
         self.advance(number, "官方更新")
         self.git("push", "upstream", "official:master")
-        self.git("switch", "custom")
+        self.git("remote", "set-head", "upstream", "master")
+        self.git("switch", "main")
+
+    def test_mirror_preserves_unpublished_main_and_worktree(self):
+        self.upstream("99.0.2", conflict=True)
+        old = self.git("rev-parse", "refs/heads/upstream")
+        latest = self.git("rev-parse", "official")
+        published = self.git("rev-parse", "origin/main")
+        self.advance("99.0.3", "本地开发")
+        local = self.git("rev-parse", "HEAD")
+        self.feature.write_text("已暂存\n")
+        self.git("add", "proxy.txt")
+        self.feature.write_text("继续编辑\n")
+
+        self.sync()
+        self.assertEqual(self.git("rev-parse", "refs/heads/upstream"), old)
+        self.sync("--mirror")
+        self.assertEqual(self.git("rev-parse", "refs/heads/upstream"), latest)
+        self.assertEqual(self.git("rev-parse", "origin/upstream"), old)
+        self.sync("--mirror", "--push")
+        self.assertEqual(self.git("rev-parse", "origin/upstream"), latest)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertEqual(self.git("rev-parse", "HEAD"), local)
+        self.assertEqual(self.git("rev-parse", "origin/main"), published)
+        self.assertEqual(self.git("show", ":proxy.txt"), "已暂存")
+        self.assertEqual(self.feature.read_text(), "继续编辑\n")
+        self.assertEqual(self.git("ls-remote", "--heads", "origin").splitlines(),
+                         [published + "\trefs/heads/main", latest + "\trefs/heads/upstream"])
+
+    def test_mirror_from_fresh_clone(self):
+        self.upstream("99.0.2")
+        latest = self.git("rev-parse", "official")
+        clone = self.repo.parent / "clone"
+        self.git("clone", self.git("remote", "get-url", "origin"), str(clone))
+        self.repo = clone
+        self.git("remote", "add", "upstream", str(clone.parent / "upstream"))
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.sync("--mirror", "--push")
+        self.sync("--mirror", "--push")
+        self.assertEqual(self.git("rev-parse", "refs/heads/upstream"), latest)
+        self.assertEqual(self.git("rev-parse", "origin/upstream"), latest)
+        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "origin/main"))
+        self.assertFalse(self.git("status", "--porcelain"))
+
+    def test_mirror_stops_on_divergence(self):
+        self.upstream("99.0.2")
+        old = self.git("rev-parse", "refs/heads/upstream")
+        self.git("push", "origin", "main:refs/heads/upstream")
+        self.assertIn("独立提交", self.sync("--mirror", "--push", success=False))
+        self.assertEqual(self.git("rev-parse", "refs/heads/upstream"), old)
+        self.assertEqual(self.git("rev-parse", "origin/upstream"), self.git("rev-parse", "main"))
+
+    def test_mirror_rejects_merge_and_install(self):
+        self.sync("--mirror", "--merge", success=False)
+        self.sync("--mirror", "--install", "中文", "English", success=False)
+        self.sync("--push", success=False)
 
     def test_repeat_merge_with_version_conflicts(self):
-        original = self.git("rev-parse", "custom")
+        original = self.git("rev-parse", "main")
         self.upstream("99.0.2")
         self.sync()
-        self.assertEqual(original, self.git("rev-parse", "custom"))
+        self.assertEqual(original, self.git("rev-parse", "main"))
         self.sync("--merge", "--push")
-        self.assertEqual(original, self.git("rev-parse", "custom^1"))
-        self.assertEqual(self.git("rev-parse", "official"), self.git("rev-parse", "custom^2"))
-        self.assertEqual(self.git("rev-parse", "official"), self.git("rev-parse", "origin/master"))
+        self.assertEqual(original, self.git("rev-parse", "main^1"))
+        self.assertEqual(self.git("rev-parse", "official"), self.git("rev-parse", "main^2"))
+        self.assertEqual(self.git("rev-parse", "official"), self.git("rev-parse", "origin/upstream"))
         self.upstream("99.0.3")
         self.sync("--merge", "--push", "--install", "支持独立代理。", "Support a separate proxy.")
-        self.assertEqual(self.git("rev-parse", "custom"), self.git("rev-parse", "origin/custom"))
-        self.assertEqual(self.git("rev-parse", "master"), self.git("rev-parse", "official"))
+        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "origin/main"))
+        self.assertEqual(self.git("rev-parse", "refs/heads/upstream"), self.git("rev-parse", "official"))
         self.assertIn('APP_VERSION="99.0.4"', self.build.read_text())
         for log in self.logs:
             self.assertEqual(log.read_text().count("定制。"), 1)
@@ -89,9 +144,11 @@ class SyncTests(unittest.TestCase):
 
     def test_never_push_back_to_upstream(self):
         self.upstream("99.0.2")
-        self.git("remote", "set-url", "--push", "origin", self.git("remote", "get-url", "upstream"))
+        for remote in ("origin", "upstream"):
+            self.git("remote", "set-url", "--add", "--push", "origin", self.git("remote", "get-url", remote))
+        self.assertIn("官方仓库", self.sync("--mirror", "--push", success=False))
         self.assertIn("官方仓库", self.sync("--merge", "--push", success=False))
-        self.assertEqual(self.git("rev-parse", "custom"), self.git("rev-parse", "origin/custom"))
+        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "origin/main"))
 
     def test_conflict_and_uncommitted_work_are_never_overwritten(self):
         self.upstream("99.0.2", conflict=True)
@@ -103,7 +160,7 @@ class SyncTests(unittest.TestCase):
         self.assertIn("proxy.txt", self.git("ls-files", "-u"))
         self.git("merge", "--abort")
         self.assertEqual(self.feature.read_text(), "定制代理\n")
-        self.assertEqual(self.git("rev-parse", "custom"), self.git("rev-parse", "origin/custom"))
+        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "origin/main"))
 
 
 if __name__ == "__main__":
