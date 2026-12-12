@@ -5,6 +5,8 @@
 
 # 闪电全能下载 · Shandian Download Manager
 
+[Mac 定制版 · 视频代理设置与官方更新合并说明](CUSTOM.md)
+
 **免费开源、无广告的跨平台下载工具（macOS & Windows）**
 
 「闪电」在于快：多连接分段、镜像测速优选、冷门 BT 没速度自动转交迅雷或云盘离线；<br>
