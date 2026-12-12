@@ -46,6 +46,11 @@ final class UpdateChecker: ObservableObject {
         static let latest = "updateLatestRelease"
     }
 
+    // 定制版的版本号可能高于上游正式版。用已合入的正式版作比较，防止漏报上游更新。
+    private var comparisonVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "SDUpstreamVersion") as? String) ?? AppInfo.version
+    }
+
     /// On launch: use the answer from today's check, or ask GitHub if the last one is a day old.
     func checkIfDue() {
         // `SHANDIAN_PRETEND_UPDATE=9.9.9` shows the notice without a release (screenshots).
@@ -199,7 +204,7 @@ final class UpdateChecker: ObservableObject {
     func checkFromMenu() {
         Task {
             let release = await check()
-            if let release, Self.isNewer(release.version, than: AppInfo.version) {
+            if let release, Self.isNewer(release.version, than: comparisonVersion) {
                 offer(release)
             } else {
                 let alert = NSAlert()
@@ -213,13 +218,14 @@ final class UpdateChecker: ObservableObject {
     /// 「关于」右边的「立即升级」：点一下直接下载安装，不再弹确认框（11-04 用户定）。
     func startUpdate() {
         guard let available, phase == .idle else { return }
+        if AppInfo.isDev { offer(available); return }
         if available.asset != nil { install(available); return }
         // 发布信息里没有本机芯片的安装包：重新查一次，发布已补齐时继续更新。
         phase = .checking
         Task {
             let refreshed = await check()
             phase = .idle
-            if let refreshed, Self.isNewer(refreshed.version, than: AppInfo.version) {
+            if let refreshed, Self.isNewer(refreshed.version, than: comparisonVersion) {
                 if refreshed.asset != nil { install(refreshed) } else { offer(refreshed) }
             } else if refreshed == nil {
                 showRetryCheckAlert()
@@ -240,6 +246,14 @@ final class UpdateChecker: ObservableObject {
     private func offer(_ release: Release) {
         let alert = NSAlert()
         alert.messageText = String(localized: "新版本 \(release.version) 可用")
+        if AppInfo.isDev {
+            alert.informativeText = L("这是定制版。请合并官方源码并重新构建，以保留定制功能。") +
+                "\n\n" + release.notes.prefix(6).map { "• " + $0 }.joined(separator: "\n")
+            alert.addButton(withTitle: L("查看发布说明"))
+            alert.addButton(withTitle: L("以后"))
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
+            return
+        }
         var text = release.asset == nil ? String(localized: "当前版本 \(AppInfo.version)。暂时无法获取自动更新所需的安装包信息，请检查网络或代理设置后重试。") : String(localized: "当前版本 \(AppInfo.version)。下载完成后自动更新并重新打开；正在下载的任务会先暂停，重新打开后继续。")
         if !release.notes.isEmpty {
             text += "\n\n" + release.notes.prefix(6).map { "• " + $0 }.joined(separator: "\n")
@@ -257,7 +271,7 @@ final class UpdateChecker: ObservableObject {
     // MARK: Installing
 
     func install(_ release: Release) {
-        guard phase == .idle, let asset = release.asset else { return }
+        guard !AppInfo.isDev, phase == .idle, let asset = release.asset else { return }
         phase = .downloading(0)
         Task {
             do {
@@ -468,7 +482,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func show(_ release: Release) {
-        available = automatic && Self.isNewer(release.version, than: AppInfo.version) ? release : nil
+        available = automatic && Self.isNewer(release.version, than: comparisonVersion) ? release : nil
     }
 
     /// Numeric, part by part: 1.10.0 is newer than 1.9.2. A development build ("开发版") never asks.

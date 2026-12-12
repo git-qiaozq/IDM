@@ -2,11 +2,17 @@
 # build_app.sh [run|package] —— 编译、打包成 dist/闪电全能下载.app（run 时顺便打开）
 # ARCH=arm64|x86_64 指定芯片（默认本机）；本机以外的芯片只打包到 dist/<芯片>/，不会打开
 set -euo pipefail
-APP_NAME="闪电全能下载"; EXECUTABLE_NAME="Shandian"; BUNDLE_ID="io.github.chenmozhe008.shandian"; APP_VERSION="0.22.91"
+APP_NAME="闪电全能下载"; EXECUTABLE_NAME="Shandian"; BUNDLE_ID="io.github.chenmozhe008.shandian"; APP_VERSION="0.22.92"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in arm64) GOARCH=arm64 ;; x86_64) GOARCH=amd64 ;; *) echo "ARCH 只能是 arm64 或 x86_64"; exit 1 ;; esac
 ENGINE_BIN="${SHANDIAN_ENGINE_BIN:-/Volumes/Jack Feng/DevData/ShandianBuild/gopeed-shandian-$GOARCH}"
+if [[ -z "${SHANDIAN_ENGINE_BIN:-}" && ! -x "$ENGINE_BIN" && "${SHANDIAN_RELEASE_BUILD:-0}" != 1 ]]; then
+  ENGINE_BIN="${SHANDIAN_ENGINE_DIR:-$ROOT/tmp/native-engine}/gopeed-shandian-$GOARCH"
+  if [[ ! -x "$ENGINE_BIN" || script/build_engine.sh -nt "$ENGINE_BIN" || engine/shandian-gopeed-v1.9.3.patch -nt "$ENGINE_BIN" ]]; then
+    SHANDIAN_ENGINE_ARCHS="$GOARCH" ./script/build_engine.sh
+  fi
+fi
 if [[ ! -x "$ENGINE_BIN" ]]; then
   echo "找不到可执行的下载内核：${ENGINE_BIN}。请先运行 script/build_engine.sh 编译内核。" >&2
   exit 1
@@ -53,6 +59,7 @@ fi
 
 TRIPLE="$ARCH-apple-macosx14.0"
 # 有外层沙箱（如编辑器内置终端）时 sandbox-exec 无法嵌套，可传 SWIFT_FLAGS=--disable-sandbox
+source script/mac_toolchain.sh
 SWIFT_FLAGS="${SWIFT_FLAGS:-}"
 swift build -c release --triple "$TRIPLE" $SWIFT_FLAGS
 BIN="$(swift build -c release --triple "$TRIPLE" --show-bin-path $SWIFT_FLAGS)/$EXECUTABLE_NAME"
@@ -106,10 +113,20 @@ cat >> "$ZH_LPROJ/InfoPlist.strings" <<'STRINGS'
 STRINGS
 # 强调色（琥珀）：侧栏选中行、按钮等系统控件跟随它；SwiftPM 不编译 xcassets，这里用 actool 单独编
 # actool 必须写一份 partial Info.plist，但下面的 Info.plist 是手写的、用不到它：写到系统临时目录，用完删掉
-ASSETS_PLIST="$(mktemp -t shandian-assets).plist"
-xcrun actool "$ROOT/Resources/Assets.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
-  --minimum-deployment-target 14.0 --accent-color AccentColor --output-partial-info-plist "$ASSETS_PLIST" >/dev/null
-rm -f "$ASSETS_PLIST" "${ASSETS_PLIST%.plist}"
+if xcrun --find actool >/dev/null 2>&1; then
+  ASSETS_PLIST="$(mktemp -t shandian-assets).plist"
+  xcrun actool "$ROOT/Resources/Assets.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
+    --minimum-deployment-target 14.0 --accent-color AccentColor --output-partial-info-plist "$ASSETS_PLIST" >/dev/null
+  rm -f "$ASSETS_PLIST" "${ASSETS_PLIST%.plist}"
+elif [[ "$DEV_BUILD" == 1 && -f "/Applications/$APP_NAME.app/Contents/Resources/Assets.car" ]]; then
+  echo "当前命令行工具没有 actool，开发版沿用已安装应用的强调色资源。"
+  cp "/Applications/$APP_NAME.app/Contents/Resources/Assets.car" "$APP/Contents/Resources/"
+elif [[ "$DEV_BUILD" == 1 ]]; then
+  echo "当前命令行工具没有 actool，开发版使用系统强调色。"
+else
+  echo "正式版需要安装 Xcode 以编译颜色资源。" >&2; exit 1
+fi
+UPSTREAM_VERSION="$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+ · / && !/（开发版）$/ {print $2;exit}' CHANGELOG.md)"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -125,6 +142,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSAccentColorName</key><string>AccentColor</string>
   <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+  <key>SDUpstreamVersion</key><string>$UPSTREAM_VERSION</string>
   <key>SDDevBuild</key><string>$DEV_BUILD</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -196,6 +214,10 @@ cleanup_previous_outputs() {
 cleanup_previous_outputs
 if [[ "${1:-run}" == "--install-dev" ]]; then
   [[ "$DEV_BUILD" == 1 && "$ARCH" == "$(uname -m)" ]] || { echo '只能安装本机架构的开发构建。' >&2; exit 1; }
-  "$HOME/Coding/tools/mac-app-workflow/install-dev.sh" shandian "$APP"
+  if [[ -x "$HOME/Coding/tools/mac-app-workflow/install-dev.sh" ]]; then
+    "$HOME/Coding/tools/mac-app-workflow/install-dev.sh" shandian "$APP"
+  else
+    "$ROOT/script/install_dev_local.sh" "$APP"
+  fi
 fi
 if [[ "${1:-run}" == "run" && "$ARCH" == "$(uname -m)" ]]; then pkill -x "$EXECUTABLE_NAME" 2>/dev/null || true; sleep 0.5; open -n "$APP"; fi

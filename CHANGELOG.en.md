@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.92 · 2026-12-12（开发版）
+
+- Set and test a separate proxy for X and YouTube videos, subtitles and thumbnails even when the system proxy is off.
+- The custom build now shows official release notes while keeping your installed custom features.
+
 ## 0.22.91 · 2026-12-10（开发版）
 
 - Moved Video Subtitles into its own dedicated Settings tab with in-app disk usage display, downloading, switching, and deletion for both local translation and speech models, automatically syncing when models are removed outside the app.

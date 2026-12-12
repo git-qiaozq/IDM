@@ -388,13 +388,13 @@ private struct UpdateBadge: View {
         case .idle:
             if checker.available != nil {
                 Button { checker.startUpdate() } label: {
-                    Label("立即升级", systemImage: "arrow.down.circle.fill")
+                    Label(AppInfo.isDev ? L("查看新版") : L("立即升级"), systemImage: "arrow.down.circle.fill")
                         .lineLimit(1).fixedSize()
                         .foregroundStyle(Theme.tint).font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Capsule().fill(Theme.tint.opacity(0.14)))
                 }
-                .help("升级到 \(checker.available?.version ?? "新版本")：自动下载安装并重新打开，下载中的任务会先暂停，重新打开后继续")
+                .help(AppInfo.isDev ? L("查看发布说明") : String(localized: "升级到 \(checker.available?.version ?? "新版本")：自动下载安装并重新打开，下载中的任务会先暂停，重新打开后继续"))
             } else {
                 EmptyView()
             }
