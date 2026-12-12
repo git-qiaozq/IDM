@@ -1,9 +1,6 @@
 import Foundation
 
-/// 代理跟浏览器一样读系统设置（10-28：原先写死 127.0.0.1:7897，系统代理关了或换了端口就和浏览器不一致）。
-/// 系统代理没开、或开了但连不上时不走代理，否则所有下载都会失败；启动时检测一次，下载前各处读 isUp。
-/// 本机是 Clash 规则模式（10-28 确认），经过它的国内站也会按 IP 直连，下面的国内名单只是少绕一道。
-///
+/// 通用代理使用启动时探测到的系统设置。X 和 YouTube 任务通过 VideoProxy 单独选择代理。
 /// 什么走代理（10-28 用户定：电影一般在国内下，别一刀切走代理）：
 /// - 磁力 / 种子：一律直连。内核的全局代理关掉——开着时 BT 连其他用户也绕 Clash，
 ///   10-28 实测《求救信号》全部连接走 7897、上传为 0，速度在几 KB 到 4 MB/s 间乱跳
@@ -14,7 +11,7 @@ enum LocalProxy {
     static var url: String { "http://\(host):\(port)" }
     nonisolated(unsafe) static var isUp = true
 
-    private static func configuredHTTPEndpoint() -> (host: String, port: Int)? {
+    static func configuredHTTPEndpoint() -> (host: String, port: Int)? {
         let sys = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] ?? [:]
         for protocolName in ["HTTPS", "HTTP"] {
             if (sys[protocolName + "Enable"] as? Int) == 1,
@@ -24,17 +21,6 @@ enum LocalProxy {
             }
         }
         return nil
-    }
-
-    /// YouTube 每次启动进程时读取系统代理配置，避免启动时的探测结果过期。
-    static func youtubeYtdlpArguments() -> [String] {
-        guard let endpoint = configuredHTTPEndpoint() else { return [] }
-        var proxy = URLComponents()
-        proxy.scheme = "http"
-        proxy.host = endpoint.host
-        proxy.port = endpoint.port
-        guard let url = proxy.url else { return [] }
-        return ["--proxy", url.absoluteString]
     }
 
     /// 读系统代理（优先 HTTPS 那一项），能连上、拿到任何 HTTP 回应就算可用
@@ -83,12 +69,19 @@ enum LocalProxy {
 
     /// 给内核单个任务的代理设置
     static func engineRequest(for link: String) -> [String: Any] {
-        needed(for: link) ? ["mode": "custom", "scheme": "http", "host": "\(host):\(port)", "usr": "", "pwd": ""] : ["mode": "none"]
+        if let proxy = VideoProxy.route(for: link) { return proxy.engineRequest }
+        return needed(for: link) ? ["mode": "custom", "scheme": "http", "host": "\(host):\(port)", "usr": "", "pwd": ""] : ["mode": "none"]
     }
 
     /// 给 yt-dlp 的参数
-    static func ytdlpArguments(for link: String) -> [String] { needed(for: link) ? ["--proxy", url] : [] }
+    static func ytdlpArguments(for link: String) -> [String] {
+        if let proxy = VideoProxy.route(for: link) { return proxy.arguments }
+        return needed(for: link) ? ["--proxy", url] : []
+    }
 
     /// 给 URLSession 的代理设置（按链接判断）
-    static func sessionDictionary(for link: String) -> [AnyHashable: Any] { needed(for: link) ? sessionDictionary : [:] }
+    static func sessionDictionary(for link: String) -> [AnyHashable: Any] {
+        if let proxy = VideoProxy.route(for: link) { return proxy.sessionDictionary }
+        return needed(for: link) ? sessionDictionary : [:]
+    }
 }

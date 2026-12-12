@@ -209,7 +209,17 @@ struct PosterHit: Decodable { var id: String?; var img: String?; var type: Strin
         let out = dir.appendingPathComponent("\(id).jpg")
         Task.detached {
             var img: NSImage?
-            if let (data, _) = try? await URLSession.shared.data(from: u), let src = NSImage(data: data),
+            let proxy = VideoProxy.route(for: u.absoluteString)
+            let session: URLSession
+            if let proxy {
+                let config = URLSessionConfiguration.ephemeral
+                config.connectionProxyDictionary = proxy.sessionDictionary
+                session = URLSession(configuration: config)
+            } else {
+                session = .shared
+            }
+            defer { if proxy != nil { session.finishTasksAndInvalidate() } }
+            if let (data, _) = try? await session.data(from: u), let src = NSImage(data: data),
                let tiff = src.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) {
                 try? jpg.write(to: out); img = src

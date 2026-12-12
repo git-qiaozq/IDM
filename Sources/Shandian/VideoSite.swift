@@ -535,7 +535,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 3
         cfg.timeoutIntervalForResource = 4
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
+        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary(for: url.absoluteString)
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         guard let (data, resp) = try? await session.data(from: url),
@@ -675,7 +675,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 4
         cfg.timeoutIntervalForResource = 5
-        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary
+        cfg.connectionProxyDictionary = LocalProxy.sessionDictionary(for: url.absoluteString)
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
         var req = URLRequest(url: url)
@@ -738,7 +738,7 @@ final class VideoSiteRunner: @unchecked Sendable {
                     let cookies = Self.temporaryCookieFile(headers, for: url)
                     defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
                     let youtube = Self.isYouTube(url)
-                    let proxy = youtube ? LocalProxy.youtubeYtdlpArguments() : LocalProxy.ytdlpArguments(for: url)
+                    let proxy = LocalProxy.ytdlpArguments(for: url)
                     let timeout = DispatchWorkItem { self.cancel(job.id) }
                     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeout)
                     defer { timeout.cancel() }
@@ -797,7 +797,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             for attempt in 0..<(youtube ? 2 : 1) {
                 let canRetry = youtube && attempt == 0
-                let proxy = youtube ? LocalProxy.youtubeYtdlpArguments() : LocalProxy.ytdlpArguments(for: job.url)
+                let proxy = LocalProxy.ytdlpArguments(for: job.url)
                 let completed = try downloadAttempt(bin, job: job, into: dir, options: options, common: common + proxy,
                                                     state: state, subtitleConfig: subtitleConfig, canRetry: canRetry, update: update)
                 if completed { return }

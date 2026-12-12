@@ -252,6 +252,8 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            VideoProxySettings()
+
             Section("保存位置") {
                 dirRow(L("磁力、种子"), key: "dir.movie", current: Folders.movies)
                 dirRow(L("视频网站"), key: "dir.video", current: Folders.videos)
