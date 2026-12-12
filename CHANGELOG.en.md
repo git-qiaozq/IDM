@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.97 · 2026-12-12（开发版）
+
+- The About page and installation guide now cover only the Mac app.
+
 ## 0.22.96 · 2026-12-12（开发版）
 
 - Hover over a video on a custom site to see the Download button in the top-right corner.
