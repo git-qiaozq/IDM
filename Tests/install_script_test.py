@@ -7,12 +7,12 @@ import tempfile
 import unittest
 
 INSTALLER = Path(__file__).resolve().parents[1] / "script" / "install.sh"
-APP = "闪电全能下载.app"
+APP = "IDM.app"
 
 
 class InstallerTests(unittest.TestCase):
     def run_install(self, failure=""):
-        with tempfile.TemporaryDirectory(prefix="shandian-install-test-") as root:
+        with tempfile.TemporaryDirectory(prefix="idm-install-test-") as root:
             root = Path(root)
             bin_dir, dest, trash = root / "bin", root / "dest", root / "trash"
             for directory in (bin_dir, dest, trash):
@@ -27,20 +27,22 @@ class InstallerTests(unittest.TestCase):
   if [[ "$TEST_FAIL" == network ]]; then exit 22
   elif [[ "$TEST_FAIL" == no_assets ]]; then echo '{"assets": []}'; exit 0
   elif [[ "$TEST_FAIL" == intel_only ]]; then
-    url='https://github.com/chenmozhe008/shandian-download/releases/download/v1/Shandian-1-Intel.zip'
+    url='https://github.com/git-qiaozq/IDM/releases/download/v1/IDM-1-Intel.zip'
   elif [[ "$TEST_FAIL" == legacy ]]; then
-    url='https://github.com/chenmozhe008/shandian-download/releases/download/v0.16.0/Shandian-0.16.0.zip'
+    url='https://github.com/chenmozhe008/shandian-download/releases/download/v0.16.0/Shandian-0.16.0-AppleSilicon.zip'
+  elif [[ "$TEST_FAIL" == wrong_repo ]]; then
+    url='https://github.com/other/IDM/releases/download/v1/IDM-1-AppleSilicon.zip'
   elif [[ "$TEST_FAIL" == wrong_host ]]; then
-    url='https://example.com/Shandian-1-AppleSilicon.zip'
+    url='https://example.com/IDM-1-AppleSilicon.zip'
   else
-    url='https://github.com/chenmozhe008/shandian-download/releases/download/v1/Shandian-1-AppleSilicon.zip'
+    url='https://github.com/git-qiaozq/IDM/releases/download/v1/IDM-1-AppleSilicon.zip'
   fi
   digest='sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
   if [[ "$TEST_FAIL" == bad_digest ]]; then digest='sha256:0000000000000000000000000000000000000000000000000000000000000000'; fi
   if [[ "$TEST_FAIL" == invalid_digest ]]; then digest='sha256:invalid'; fi
   if [[ "$TEST_FAIL" == no_digest ]]; then digest=''; fi
   if [[ "$TEST_FAIL" == multiple ]]; then
-    printf '{"assets":[{"browser_download_url": "https://github.com/chenmozhe008/shandian-download/releases/download/v1/Shandian-1-Intel.zip", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"},{"browser_download_url": "%s", "digest": "%s"}]}' "$url" "$digest"
+    printf '{"assets":[{"browser_download_url": "https://github.com/git-qiaozq/IDM/releases/download/v1/IDM-1-Intel.zip", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"},{"browser_download_url": "%s", "digest": "%s"}]}' "$url" "$digest"
   else
     printf '{"assets":[{"browser_download_url": "%s", "digest": "%s"}]}' "$url" "$digest"
   fi
@@ -49,21 +51,21 @@ else
   exit 1
 fi''',
                 "ditto": '''if [[ "$1" == -x ]]; then
-  app="$4/闪电全能下载.app"
+  app="$4/IDM.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  echo new > "$app/new"; touch "$app/Contents/Info.plist" "$app/Contents/MacOS/Shandian"
-  chmod +x "$app/Contents/MacOS/Shandian"
+  echo new > "$app/new"; touch "$app/Contents/Info.plist" "$app/Contents/MacOS/IDM"
+  chmod +x "$app/Contents/MacOS/IDM"
   if [[ "$TEST_FAIL" != missing_engine ]]; then touch "$app/Contents/Resources/gopeed"; chmod +x "$app/Contents/Resources/gopeed"; fi
 elif [[ "$TEST_FAIL" == stage ]]; then exit 1
 else /bin/cp -R "$1" "$2"; fi''',
                 "plutil": '''if [[ "$*" == *Info.plist* ]]; then
-  if [[ "$TEST_FAIL" == bad_id ]]; then echo wrong.id; else echo io.github.chenmozhe008.shandian; fi
+  if [[ "$TEST_FAIL" == bad_id ]]; then echo wrong.id; else echo io.github.git-qiaozq.idm; fi
 else exec /usr/bin/plutil "$@"; fi''',
                 "codesign": '[[ "$TEST_FAIL" != bad_signature ]]',
                 "mv": '''src="$1"; dst="$2"
 case "$src" in "$HOME/.Trash/"*) src="$TEST_TRASH/${src##*/}" ;; esac
 case "$dst" in "$HOME/.Trash/"*) dst="$TEST_TRASH/${dst##*/}" ;; esac
-if [[ ( "$TEST_FAIL" == replace || "$TEST_FAIL" == restore ) && "$src" == *"/.shandian-install."* ]]; then exit 1; fi
+if [[ ( "$TEST_FAIL" == replace || "$TEST_FAIL" == restore ) && "$src" == *"/.idm-install."* ]]; then exit 1; fi
 if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
 /bin/mv "$src" "$dst"''',
                 "xattr": 'exit 0',
@@ -73,8 +75,8 @@ if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
                 path.write_text("#!/bin/bash\n" + body + "\n")
                 path.chmod(0o755)
             env = os.environ.copy()
-            env.update(PATH=f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin", SHANDIAN_DEST=str(dest),
-                       SHANDIAN_TEST="1", TEST_TRASH=str(trash), TEST_FAIL=failure)
+            env.update(PATH=f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin", IDM_DEST=str(dest),
+                       IDM_TEST="1", TEST_TRASH=str(trash), TEST_FAIL=failure)
             installer = root / "install.sh"
             installer.write_text(INSTALLER.read_text().replace("/usr/bin/plutil", str(bin_dir / "plutil"))
                                  .replace("/usr/bin/codesign", str(bin_dir / "codesign")))
@@ -83,7 +85,7 @@ if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
             old = (dest / APP / "old").exists()
             new = (dest / APP / "new").exists()
             backups = list(trash.glob("*.app/old"))
-            stages = list(dest.glob(".shandian-install.*"))
+            stages = list(dest.glob(".idm-install.*"))
             return result.returncode, old, new, len(backups), stages, result.stderr
 
     def test_success_preserves_backup(self):
@@ -112,9 +114,10 @@ if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
         self.assertEqual((old, new, backups, stages), (False, False, 1, []))
         self.assertIn("请手动恢复", stderr)
 
-    def test_legacy_mac_package_is_accepted(self):
+    def test_previous_project_is_not_an_idm_release(self):
         status, old, new, backups, stages, stderr = self.run_install("legacy")
-        self.assertEqual((status, old, new, backups, stages), (0, False, True, 1, []), stderr)
+        self.assertNotEqual(status, 0)
+        self.assertEqual((old, new, backups, stages), (True, False, 0, []), stderr)
 
     def test_invalid_packages_preserve_original(self):
         for failure in ("bad_id", "bad_signature", "missing_engine", "bad_digest", "invalid_digest"):
@@ -132,7 +135,7 @@ if [[ "$TEST_FAIL" == restore && "$src" == "$TEST_TRASH/"* ]]; then exit 1; fi
         self.assertEqual((status, old, new, backups, stages), (0, False, True, 1, []), stderr)
 
     def test_unavailable_release_preserves_original(self):
-        for failure in ("network", "no_assets", "wrong_host"):
+        for failure in ("network", "no_assets", "wrong_host", "wrong_repo"):
             with self.subTest(failure=failure):
                 status, old, new, backups, stages, _ = self.run_install(failure)
                 self.assertNotEqual(status, 0)

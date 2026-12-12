@@ -1,4 +1,4 @@
-// 夸克网盘 / UC 网盘页面的快捷入口：工具栏「上传文件」左边多一个「闪电下载」，选中文件后一点就交给闪电全能下载。
+// 夸克网盘 / UC 网盘页面的快捷入口：工具栏「上传文件」左边多一个「IDM 下载」，选中文件后一点就交给 IDM。
 // 位置和外观都和百度网盘那个一致（LinkSwift 的「下载助手」也在这里）。页面结构变了找不到工具栏，就什么也不做。
 (() => {
   if (window.top !== window) return;
@@ -6,11 +6,11 @@
   const isUcShare = location.hostname === "drive.uc.cn" && /^\/(s|share)\//.test(location.pathname);
   const ID = isAli ? "shandian-ali-btn" : "shandian-quark-btn";
   const setting = isAli ? "aliButton" : "quarkButton";
-  const LABEL = "闪电下载";
+  const LABEL = "IDM 下载";
   const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAIHUlEQVR4nIVXa4hdVxX+1j7n3MfcuXfmZm7GTKJS26atWMZCQqHVxEd9t7ZKqRGjQhHaPwH9IbZiMMSCUKMgIlYRO0VRSDX2h6EELNKmNUo1RQVj26SNUZqkSc087tznOXstWWufe+ckbfQOm3PuPWfv9a21vu/bewgAREBEEL1feuSuG2vl7E5hmhcXTTpygIsAvZJeI8DpfRgMwAkDOlivPh/63YOFQexXycnfOhwfmN75y2eLMWl0848Hb69fuYEfjEjujhJXgThdGnDxOJgBMTA5IAWisA2ArAX3Wf6bgsgAgynwme97oYWXz87e9/b7Hm4LQCR74I6v+8jk22p8MK7F2/yqB0BenCOiCOIiUDHguAqk72ky0OJJNiwEDL8bGPYQ8SBmgUgU1SNknezpkx132+YLh1Yd7QVvSob74gq2ZYv9IXsRCCJiOIg4YnHQIfmVOQyvQ+zKmTiutByXZxxPbHASTzh4n8+DC2shYhFJF/tDjTWXDPdpbDr2zVtuurqRHiaQE7Ks6dI+X8wByocDohjcWQLm70KyZUfI1g/R//WXkXROg6LYfivyQ8QLCWvj/MlVbHcbJ9JPJRFinzFgzxjMDPGCcC8QrwszREmlz0aj30VWaiGevwMUJ6BSFd0Xj2Bw+gVQVArzCmvp0BgaK46QtEqyI6Ysm5eIIExgJYsxgyDaY60geQg5SxoKnARCWiSHbLWNaNvn4KoNwA+Nh50/HcBkqQz2SkYlpowrIKoIUSDKmUx7Mh8zS40yRagBSTUFoQDEuGSt4JxXCoCtJTxcgZ++ApXrP2zBEZXQOfYU3KvPI55ZZwGs0qaGvA1KL+MiQ2MyoxZreVRt4UprgS34SLBaiUBsLYX+Zd0ekvfuACUVIO1BHKPz7K9QTaKQrbZs1HuMOLBWiZFIYmifFAC/PriaRCi5CiMYhvoC91YgG+ZRum67BUdSRe/lo5BTzyFpToGHaQiq5bago0rkRFQQGswrABYjKnsNkAe2fodsLXPSZ2xc0Hnp0KN682dBLoZkfcPbPvIoytCya/ZqRIX+51f1g1EFFAKYEBtTNXmv0pJCFQLZ7Le8BapQ374Ad80tKF25FTJog8qT6J9+Adnx36NWb0Cy1NTyxgCCPYtZjaoLiNlnFkiykbUqoJBx0H5og5XFD5H5CPV37QzOZ5kCS0/8BEn7LCRugdmbHIuBQ3DNeEREzZ+t6rGx0jSuNVcCKZA8oK6u99qPKEbWWUFp+xeQvPn68Cwuw6++ZjZXveFWUByDBl34f/9lTbYjAFbysFaoelBejCw8FLNwDegAjsblJ9M+GXqmBN3TL2HxZ7vDTsceGz52D2Y/vw/IBgao/eQjSP/+JJL6NIzg40rkm1XOAeNWphzIvBHCAEQKVtSU851Qc8sBqPyI4P96yCrmex1EV21F0pwDekvmDVl3GYtPLKDmksAFnwcvKEKVpRWw/TFTAJqJmoInK0DINhiOlkg9YCwPECqTDVSjGOlqCY3bvwhXqkJWu6DqNJYPPwqcPwk3M5tLUU1HzP2s9zkXzOL1GUfaAvUBRZX33tkpIUjB2B/aYhh04yUCdy4Ab3knStfeBPSWQUkJ3F9G++n9qFYmTAVj788DG2dGQHRvyE0p5ozBkQ8V4AikHBiV3QUlcHfVJpOeDRxh2OmiuXOnbUDSb4PqLSz+dgH++B/hZtYjXepY5Vy5WjAiO7kEYBLazt4qkJPCKpDZtj/KnthBOENy1Y1AqWK90wNHZXoTqu/YBmjwKAKGXQzPnET9hg8gKlcQ6fY97CN96TkDPPaAkR/Yre6MhFjRqHNx5sbZ2yTKpdfrguNJbNj1I1B+wjGlDHp5VgSkA8x9+v7xGUIowtnv3QvudRBXJ8bOaF5Q8AH9GltrDFju1dpn9QJlfSZwcQXtp/ajn3pc8aUfAINu2CMMbO4Vehn2gmLKNfzzu/ciPXIA9Zn14MEwlN58IHBh5E/6cVbVomuODiBZBvYpOB2i1lyP3uH9OPXD+0G1Rlgs76mN0V5fm7J39N1as2Vz1WnNbe1wotmHqRpTY4cTdeEkfdFQturEYR+NZgvtx3+Mfz28F1Sfzv0+17fab33anuk7jeaMzQknKXn9+oXvsd3YZrR2mL30Y532GaaaM1jc/21E1Qls+sxXIMvnbRJNtfDKL75lz5qt9ZBUF7v8x6qtMQWIM0bXtl0tTw6giEOKIMCYarZwbuEbcNU65u64x56deewhnFt4AM11LUD3lcsFLt4w6YmtG/eYjk1FeJ+6ph31Lwqo9hyNIYVDicN0cxZnHvoqSjNz9qveN5vrTT3BdEYLhRaOkhoBMKMF0GU6Rj/90NwH39OQx9mzEz1rjWcH/frOcs5elWZeP/X9wQC9fMEqdB8qB4kWgqusXW0qbOuF/HUjdJHjZ9ruo/p2cvTjGxeurqY7X+1z6oiScP4USJyg/u5PwtUaAUSxN9o2r36vB5UkV0WhfM6BOytoP/MYKEvD+5a9pG+quOREL/n5lt+cvjt+FODvnOCv7b5Grt2YpFvPD9QiiPWw4csTVP3ELkTTs5dktwZizKpLu+0i+KVzWPzDQbjeiiBKlENutkzJK4PSnzWmxqY9gNsLuFs3z75172Z+oBWld5ZIyvofWqoMzQQZxf+HVm8gH1KJZZiICKXYwRFhKDR4zScHdr9IXz904vypPUZFADkIZVvl+zfPvn9Lw982QXKdI0ywCOnR6XIS/V8f50gDq8C6XaHnj67g4K4j//kdgP4ewO8F+L/gLZ9bK0wjSgAAAABJRU5ErkJggg==";
   let enabled = true;
-  const SHARE_GUIDE = "请先点页面上的「立即保存」存到自己的阿里云盘，\n再到个人网盘的列表视图勾选文件，点击「闪电下载」。";
-  const entryTip = () => isAliShare() ? SHARE_GUIDE : "将选中的文件交给闪电全能下载。";
+  const SHARE_GUIDE = "请先点页面上的「立即保存」存到自己的阿里云盘，\n再到个人网盘的列表视图勾选文件，点击「IDM 下载」。";
+  const entryTip = () => isAliShare() ? SHARE_GUIDE : "将选中的文件交给 IDM。";
   const isAliShare = () => isAli && /^\/s\//.test(location.pathname);
   const entryLabel = () => isAliShare() ? "保存后再下载" : LABEL;
 
@@ -45,7 +45,7 @@
       try {
         const r = await chrome.runtime.sendMessage({ type: isAli ? "aliSelected" : "quarkSelected" });
         if (r?.ok) {
-          text = `已交给闪电（${r.sent}）`;
+          text = `已交给 IDM（${r.sent}）`;
           clearFailure();
         } else {
           const reason = r?.error && /[\u4e00-\u9fff]/.test(r.error) ? r.error : "获取下载地址失败，请刷新网盘页面后重试。";

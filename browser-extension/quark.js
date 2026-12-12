@@ -36,7 +36,7 @@ async function quarkInPage(api, pr, refreshFiles = null) {
           const reason = /[\u3400-\u9fff]/.test(msg) && !/游客|访客|未登录|登录/.test(msg)
             ? msg.replace(/<[^>]*>/g, "").slice(0, 140) : "";
           if (isSharePage) {
-            throw new Error("夸克分享页限制直接下载（23018），请先点「保存到网盘」，再到自己网盘里选中文件点「闪电下载」。");
+            throw new Error("夸克分享页限制直接下载（23018），请先点「保存到网盘」，再到自己网盘里选中文件点「IDM 下载」。");
           }
           throw new Error(reason
             ? `网盘下载受限（23018）：${reason}`
@@ -53,7 +53,7 @@ async function quarkInPage(api, pr, refreshFiles = null) {
     const rows = [...document.querySelectorAll("[data-row-key]")].filter((r) =>
       r.querySelector(".ant-checkbox-checked, input[type=checkbox]:checked") || r.classList.contains("ant-table-row-selected"));
     let picked = [...new Set(rows.map((r) => r.getAttribute("data-row-key")).filter(Boolean))];
-    if (!picked.length && !refreshFiles) return { error: "请先勾选要下载的文件，再点击「闪电下载」。" };
+    if (!picked.length && !refreshFiles) return { error: "请先勾选要下载的文件，再点击「IDM 下载」。" };
     const shareId = location.pathname.match(/^\/(?:s|share)\/([a-zA-Z0-9]+)/)?.[1];
     let share = null;
     if (shareId) {
@@ -177,7 +177,7 @@ async function quarkSend(tab) {
     const post = () => fetch(APP, { method: "POST", headers: { "Content-Type": "application/json" }, body }).then((x) => x.ok);
     let ok = await post().catch(() => null);
     if (ok === null && (await launchApp(tab.id))) ok = await post().catch(() => false);
-    if (!ok) return { ok: false, error: "没能交给闪电全能下载，请确认应用已打开" };
+    if (!ok) return { ok: false, error: "没能交给 IDM，请确认应用已打开" };
     sent++;
   }
   return { ok: true, sent };

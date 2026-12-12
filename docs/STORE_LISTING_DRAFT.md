@@ -1,5 +1,7 @@
 # 浏览器商店版上架材料草稿
 
+> 本文保留原项目的历史记录。IDM 的安装、更新与分支维护见 [当前说明](../CUSTOM.md)。
+
 早期内部草稿，已不是现状：Edge 和 Chrome 均已提交审核，实际内容以各商店后台为准。Chrome 现状见 [CHROME_STORE_PREPARATION.md](CHROME_STORE_PREPARATION.md)。
 
 ## 名称与简介候选

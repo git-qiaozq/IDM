@@ -54,9 +54,9 @@ function setupHuggingFace(tabId) {
       const items = selectedRows().map((r) => r.item);
       const r = await chrome.runtime.sendMessage({ type: "downloadHuggingFace", tabId, archiveName: repoName, items });
       submitted = r?.ok === true;
-      hint.textContent = submitted ? T("已交给闪电全能下载，请在应用中查看进度。") : T("没能交给闪电全能下载，请确认应用已打开后重试。");
+      hint.textContent = submitted ? T("已交给 IDM，请在应用中查看进度。") : T("没能交给 IDM，请确认应用已打开后重试。");
     } catch (_) {
-      hint.textContent = T("没能交给闪电全能下载，请确认应用已打开后重试。");
+      hint.textContent = T("没能交给 IDM，请确认应用已打开后重试。");
     } finally { submitting = false; update(); }
   };
   rescan.onclick = async () => {
@@ -197,12 +197,12 @@ function setupFeishu(tabId) {
     try {
       const response = await chrome.runtime.sendMessage({ type: "downloadFeishuMedia", tabId, ids });
       submitted = response?.ok === true;
-      if (submitted) hint.textContent = T("已交给闪电全能下载，请在应用中查看进度。");
-      else if (response?.busy) hint.textContent = T("闪电正在读取这篇文档，请稍后再试。");
+      if (submitted) hint.textContent = T("已交给 IDM，请在应用中查看进度。");
+      else if (response?.busy) hint.textContent = T("IDM 正在读取这篇文档，请稍后再试。");
       else if (response?.setup) hint.textContent = T("请先安装并授权飞书官方 lark-cli。");
       else throw new Error("handoff failed");
     } catch (_) {
-      hint.textContent = T("没能交给闪电全能下载，请确认应用已打开后重试。");
+      hint.textContent = T("没能交给 IDM，请确认应用已打开后重试。");
     } finally {
       submitting = false;
       update();
@@ -215,7 +215,7 @@ function setupFeishu(tabId) {
     update();
     const previous = new Map(rows.map(({ id, check }) => [id, check.checked]));
     const defaultChecked = !rows.length || selectAll.checked;
-    const fallback = T("请打开闪电全能下载，并确认 lark-cli 已授权访问这篇文档。");
+    const fallback = T("请打开 IDM，并确认 lark-cli 已授权访问这篇文档。");
     try {
       const response = await chrome.runtime.sendMessage({ type: "scanFeishuMedia", tabId });
       if (!response?.ok) {
@@ -224,7 +224,7 @@ function setupFeishu(tabId) {
       }
       const items = response.items || [];
       if (items.some(file => !file.id)) {
-        hint.textContent = T("请更新闪电全能下载后重新扫描。");
+        hint.textContent = T("请更新 IDM 后重新扫描。");
         return;
       }
       submitted = false;
@@ -296,7 +296,7 @@ async function main() {
       wechatButton.disabled = true; wechatButton.textContent = T("正在解析…");
       try {
         const r = await chrome.runtime.sendMessage({ type: "downloadWeChat", tabId: tab.id, share, hintTitle });
-        page.querySelector("#hint").textContent = r?.ok ? T("已交给闪电全能下载，请在应用中查看进度。") : r?.login ? T("请先登录腾讯元宝，再重新解析。") : T("解析或添加失败，请确认元宝已登录且闪电全能下载已打开。");
+        page.querySelector("#hint").textContent = r?.ok ? T("已交给 IDM，请在应用中查看进度。") : r?.login ? T("请先登录腾讯元宝，再重新解析。") : T("解析或添加失败，请确认元宝已登录且 IDM 已打开。");
       } catch (_) { page.querySelector("#hint").textContent = T("解析失败，请重试。"); }
       finally { wechatButton.disabled = false; wechatButton.textContent = T("解析并下载视频号"); }
     };
@@ -324,10 +324,10 @@ async function main() {
     return null;
   })();
   if (host === "mypikpak.com") {
-    // PikPak 网页上：把这里登录着的账号关联到闪电全能下载（云盘离线用）
+    // PikPak 网页上：把这里登录着的账号关联到 IDM（云盘离线用）
     page.querySelector("#title").textContent = T("PikPak 云盘");
     const btn = page.querySelector("#dl");
-    btn.textContent = T("关联到闪电全能下载");
+    btn.textContent = T("关联到 IDM");
     page.querySelector("#hint").textContent = T("关联后磁力太慢时会自动交给 PikPak 离线下载。这个网页会退出登录（同一份登录不能两边同时用）。");
     btn.onclick = async () => {
       btn.disabled = true; btn.textContent = T("正在关联…");
@@ -345,7 +345,7 @@ async function main() {
       const noticeSteps = document.getElementById("cloud-notice-steps");
       if (notice && noticeTitle && noticeSteps) {
         notice.hidden = false;
-        noticeTitle.textContent = T("迅雷云盘暂不支持闪电直接下载");
+        noticeTitle.textContent = T("迅雷云盘暂不支持 IDM 直接下载");
         noticeSteps.textContent = cloudShare.isShare
           ? T("点击页面底部「保存到云盘」，再使用迅雷客户端下载")
           : T("请在 Mac 迅雷客户端的「云盘」中下载此文件");
@@ -353,17 +353,17 @@ async function main() {
         page.querySelector("#hint").textContent = "";
       } else {
         btn.style.display = "none";
-        page.querySelector("#hint").textContent = T("迅雷云盘暂不支持闪电直接下载，请点击页面底部「保存到云盘」后用迅雷下载。");
+        page.querySelector("#hint").textContent = T("迅雷云盘暂不支持 IDM 直接下载，请点击页面底部「保存到云盘」后用迅雷下载。");
       }
     } else {
       page.querySelector("#title").textContent = tab.title || cloudShare.name;
-      btn.textContent = T("用闪电下载这个{site}分享", { site: cloudShare.name });
-      page.querySelector("#hint").textContent = T("点击后将在闪电全能下载中打开确认窗，可选择保存位置与自动清理临时转存。");
+      btn.textContent = T("用 IDM 下载这个{site}分享", { site: cloudShare.name });
+      page.querySelector("#hint").textContent = T("点击后将在 IDM 中打开确认窗，可选择保存位置与自动清理临时转存。");
       btn.onclick = async () => {
-        btn.disabled = true; btn.textContent = T("正在交给闪电全能下载…");
+        btn.disabled = true; btn.textContent = T("正在交给 IDM…");
         const r = await chrome.runtime.sendMessage({ type: "downloadCloudShare", tabId: tab.id, url: cloudShare.url });
-        btn.textContent = r?.ok ? T("已交给闪电全能下载") : T("未能添加分享");
-        page.querySelector("#hint").textContent = r?.ok ? T("请在闪电全能下载的确认窗中开始下载。") : T("没能交给闪电全能下载，请确认应用已打开后重试。");
+        btn.textContent = r?.ok ? T("已交给 IDM") : T("未能添加分享");
+        page.querySelector("#hint").textContent = r?.ok ? T("请在 IDM 的确认窗中开始下载。") : T("没能交给 IDM，请确认应用已打开后重试。");
         if (!r?.ok) btn.disabled = false;
         if (r?.ok) setTimeout(() => window.close(), 1200);
       };
@@ -383,12 +383,12 @@ async function main() {
       page.querySelector("#hint").textContent = T("播放网页中的音频或视频后，点此直接下载；识别不到时可先开启下方侦测。");
     }
     btn.onclick = async () => {
-      btn.disabled = true; btn.textContent = T("正在交给闪电全能下载…");
+      btn.disabled = true; btn.textContent = T("正在交给 IDM…");
       const r = await chrome.runtime.sendMessage(primaryMedia
         ? { type: "downloadMedia", tabId: tab.id, item: primaryMedia }
         : { type: "downloadPage", tabId: tab.id, requireVideo: !onVideoSite, customPage });
-      btn.textContent = r?.ok ? T("已交给闪电全能下载") : (onVideoSite ? T("未能添加视频") : T("未能添加音视频"));
-      page.querySelector("#hint").textContent = r?.ok ? T("在闪电全能下载里查看任务状态。") : r?.noVideo ? (onVideoSite ? T("没有找到可直接下载的视频，请先播放视频后重试。部分网站不支持此方式。") : T("没有找到正在播放的音视频。请先播放，或点击「侦测本页面音视频」后再试。")) : T("没能交给闪电全能下载，请确认应用已打开后重试。");
+      btn.textContent = r?.ok ? T("已交给 IDM") : (onVideoSite ? T("未能添加视频") : T("未能添加音视频"));
+      page.querySelector("#hint").textContent = r?.ok ? T("在 IDM 里查看任务状态。") : r?.noVideo ? (onVideoSite ? T("没有找到可直接下载的视频，请先播放视频后重试。部分网站不支持此方式。") : T("没有找到正在播放的音视频。请先播放，或点击「侦测本页面音视频」后再试。")) : T("没能交给 IDM，请确认应用已打开后重试。");
       if (!r?.ok) btn.disabled = false;
       if (r?.ok) setTimeout(() => window.close(), 1200);
     };
@@ -595,12 +595,12 @@ async function main() {
                 dlBtn.textContent = T("下载");
                 dlBtn.classList?.remove("done");
               }, 1500);
-              if (!quiet) page.querySelector("#hint").textContent = T("已交给闪电全能下载。");
+              if (!quiet) page.querySelector("#hint").textContent = T("已交给 IDM。");
               return true;
             }
             dlBtn.textContent = T("重试");
             dlBtn.classList?.remove("done");
-            if (!quiet) page.querySelector("#hint").textContent = T("没能交给闪电全能下载，请确认应用已打开后重试。");
+            if (!quiet) page.querySelector("#hint").textContent = T("没能交给 IDM，请确认应用已打开后重试。");
             return false;
           } catch (_) {
             dlBtn.disabled = false;
@@ -650,9 +650,9 @@ async function main() {
               r.dlBtn.classList?.add("done");
               setTimeout(() => { r.dlBtn.textContent = T("下载"); r.dlBtn.classList?.remove("done"); }, 1500);
             }
-            page.querySelector("#hint").textContent = T("已交给闪电全能下载，原文件将保存到同一个文件夹。");
+            page.querySelector("#hint").textContent = T("已交给 IDM，原文件将保存到同一个文件夹。");
           } else {
-            page.querySelector("#hint").textContent = T("未能保存到文件夹，请确认闪电全能下载已打开后重试。");
+            page.querySelector("#hint").textContent = T("未能保存到文件夹，请确认 IDM 已打开后重试。");
           }
           syncBatchBar();
         };
@@ -733,7 +733,7 @@ async function main() {
               info.appendChild(metaEl);
               const act = document.createElement("button");
               act.className = item.cloud === "xunlei" ? "media-dl secondary" : "media-dl";
-              act.textContent = item.cloud === "xunlei" ? T("网页打开") : (item.cloud ? T("闪电下载") : T("下载"));
+              act.textContent = item.cloud === "xunlei" ? T("网页打开") : (item.cloud ? T("IDM 下载") : T("下载"));
               act.onclick = async () => {
                 if (item.cloud === "xunlei") {
                   chrome.tabs?.create?.({ url: item.url });
@@ -750,7 +750,7 @@ async function main() {
                 } else {
                   act.textContent = T("重试");
                   act.disabled = false;
-                  page.querySelector("#hint").textContent = T("没能交给闪电全能下载，请确认应用已打开后重试。");
+                  page.querySelector("#hint").textContent = T("没能交给 IDM，请确认应用已打开后重试。");
                 }
               };
               row.appendChild(info);
@@ -758,7 +758,7 @@ async function main() {
               card.appendChild(row);
               results.appendChild(card);
             }
-            page.querySelector("#hint").textContent = T("本页发现 {n} 个下载资源，点右侧按钮即可直接交给闪电下载。", { n: linkItems.length });
+            page.querySelector("#hint").textContent = T("本页发现 {n} 个下载资源，点右侧按钮即可直接交给 IDM 下载。", { n: linkItems.length });
           }
         }
       } catch (_) {}

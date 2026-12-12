@@ -1,12 +1,12 @@
 #!/bin/bash
-# 编译打过补丁的 Gopeed 内核（闪电全能下载用）。补丁：engine/shandian-gopeed-v1.9.3.patch
+# 编译打过补丁的 Gopeed 内核（IDM 使用）。补丁：engine/shandian-gopeed-v1.9.3.patch
 #   - BT 块完成记录落盘 + 不用 .part 文件：重启内核不再整片重新校验
 #   - 全局下载限速（BT 和直链共用，配置 extra.shandianDownloadLimit，KB/s）
 #   - PUT /api/v1/tasks/{id}/stream：边下边播（按播放顺序下）
 # 工具链与源码在本地缓存中，网络代理沿用当前终端环境。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-B="${SHANDIAN_ENGINE_DIR:-$ROOT/tmp/native-engine}"
+B="${IDM_ENGINE_DIR:-$ROOT/tmp/native-engine}"
 mkdir -p "$B"
 GO_VERSION="go1.27.5"
 GO_SHA256="fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
@@ -24,18 +24,18 @@ if [[ ! -d "$B/gopeed-src/.git" ]] || ! git -C "$B/gopeed-src" apply --reverse -
   if [[ -e "$B/gopeed-src" ]]; then mv "$B/gopeed-src" "$src.previous"; fi
   mv "$src" "$B/gopeed-src"
 fi
-mkdir -p "$B/gopeed-src/cmd/web/dist" && echo '<!doctype html><title>Shandian engine</title>' > "$B/gopeed-src/cmd/web/dist/index.html"
+mkdir -p "$B/gopeed-src/cmd/web/dist" && echo '<!doctype html><title>IDM engine</title>' > "$B/gopeed-src/cmd/web/dist/index.html"
 cd "$B/gopeed-src"
 # 必须开 CGO：不开时 anacrolix 用纯 Go 的 uTP（anacrolix/utp），连 uTP 用户很差，10-28 实测只剩 1 个连接、几十 KB/s；
 # 使用 xcode-select 选中的工具链，兼容独立命令行工具。
 X="${DEVELOPER_DIR:-$(xcode-select -p)}"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
-for A in ${SHANDIAN_ENGINE_ARCHS:-arm64 amd64}; do
+for A in ${IDM_ENGINE_ARCHS:-arm64 amd64}; do
   CA=$([ $A = amd64 ] && echo x86_64 || echo arm64)
   DEVELOPER_DIR="$X" SDKROOT="$SDK" CC="clang -arch $CA" CXX="clang++ -arch $CA" \
     PATH="$X/Toolchains/XcodeDefault.xctoolchain/usr/bin:$B/go/bin:$PATH" GOPATH="$B/gopath" GOMODCACHE="$B/gopath/pkg/mod" \
     GOCACHE="$B/gocache" GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=1 GOOS=darwin GOARCH=$A \
-    go build -tags web -trimpath -ldflags "-s -w" -o "$B/gopeed-shandian-$A" ./cmd/web
-  "$B/go/bin/go" version -m "$B/gopeed-shandian-$A" | grep 'go-libutp' >/dev/null || { echo "$A 没编进 libutp，检查 CGO"; exit 1; }
-  lipo -info "$B/gopeed-shandian-$A"
+    go build -tags web -trimpath -ldflags "-s -w" -o "$B/gopeed-idm-$A" ./cmd/web
+  "$B/go/bin/go" version -m "$B/gopeed-idm-$A" | grep 'go-libutp' >/dev/null || { echo "$A 没编进 libutp，检查 CGO"; exit 1; }
+  lipo -info "$B/gopeed-idm-$A"
 done

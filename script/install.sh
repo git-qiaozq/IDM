@@ -1,13 +1,13 @@
 #!/bin/bash
-# 闪电全能下载 一键安装：下载最新版 → 放进「应用程序」→ 去掉「无法验证开发者」的拦截 → 装 ffmpeg（有 Homebrew 时）→ 打开
-# 用法：curl -fsSL https://raw.githubusercontent.com/chenmozhe008/shandian-download/master/script/install.sh | bash
+# IDM 一键安装：下载最新版 → 放进「应用程序」→ 去掉「无法验证开发者」的拦截 → 装 ffmpeg（有 Homebrew 时）→ 打开
+# 用法：curl -fsSL https://raw.githubusercontent.com/git-qiaozq/IDM/main/script/install.sh | bash
 # 只装 App、不装 ffmpeg：在命令最后加  -s -- --no-ffmpeg
 set -euo pipefail
 
-REPO="chenmozhe008/shandian-download"
-APP_NAME="闪电全能下载.app"
-DEST="${SHANDIAN_DEST:-/Applications}"   # 测试时可以指定别的目录
-TEST="${SHANDIAN_TEST:-0}"                # 测试时不退出、不打开正在用的 App
+REPO="git-qiaozq/IDM"
+APP_NAME="IDM.app"
+DEST="${IDM_DEST:-/Applications}"   # 测试时可以指定别的目录
+TEST="${IDM_TEST:-0}"                # 测试时不退出、不打开正在用的 App
 WITH_FFMPEG=1
 [[ "${1:-}" == "--no-ffmpeg" ]] && WITH_FFMPEG=0
 
@@ -23,10 +23,8 @@ say "1/4 查找最新版本（${CHIP_NAME}）"
 RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest") || {
   echo "连不上 GitHub：安装需要科学上网，请检查网络设置，或到 https://github.com/$REPO/releases 手动下载" >&2; exit 1;
 }
-URLS=$(printf '%s\n' "$RELEASE_JSON" | grep -o '"browser_download_url": *"[^"]*Shandian-[^"]*\.zip"' | sed 's/.*"\(https[^"]*\)"/\1/' || true)
+URLS=$(printf '%s\n' "$RELEASE_JSON" | grep -o '"browser_download_url": *"[^"]*IDM-[^"]*\.zip"' | sed 's/.*"\(https[^"]*\)"/\1/' || true)
 URL=$(echo "$URLS" | grep -E -- "-${CHIP}\\.zip$" | head -1 || true)
-# 0.16.0 及更早只有一个不带芯片标识的包（仅 Apple 芯片）
-[[ -n "$URL" || "$CHIP" == "Intel" ]] || URL=$(echo "$URLS" | grep -E '/Shandian-[0-9]+(\.[0-9]+)*\.zip$' | head -1 || true)
 [[ -n "$URL" ]] || { echo "没找到安装包，请到 https://github.com/$REPO/releases 手动下载"; exit 1; }
 case "$URL" in
   "https://github.com/$REPO/releases/download/"*) ;;
@@ -71,21 +69,28 @@ ditto -x -k "$TMP/app.zip" "$TMP/out"
 [[ -d "$TMP/out/$APP_NAME" ]] || { echo "安装包内容不对"; exit 1; }
 APP_SOURCE="$TMP/out/$APP_NAME"
 APP_ID=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$APP_SOURCE/Contents/Info.plist" 2>/dev/null || true)
-[[ "$APP_ID" == "io.github.chenmozhe008.shandian" ]] || { echo "安装包的应用标识不正确，已停止安装" >&2; exit 1; }
-[[ -x "$APP_SOURCE/Contents/MacOS/Shandian" && -x "$APP_SOURCE/Contents/Resources/gopeed" ]] || {
+[[ "$APP_ID" == "io.github.git-qiaozq.idm" ]] || { echo "安装包的应用标识不正确，已停止安装" >&2; exit 1; }
+[[ -x "$APP_SOURCE/Contents/MacOS/IDM" && -x "$APP_SOURCE/Contents/Resources/gopeed" ]] || {
   echo "安装包缺少应用程序或下载内核，已停止安装" >&2; exit 1;
 }
 /usr/bin/codesign --verify --deep --strict "$APP_SOURCE" || { echo "安装包签名结构校验失败，已停止安装" >&2; exit 1; }
-STAGE=$(mktemp -d "$DEST/.shandian-install.XXXXXX")
+STAGE=$(mktemp -d "$DEST/.idm-install.XXXXXX")
 ditto "$TMP/out/$APP_NAME" "$STAGE/$APP_NAME"
-if [[ "$TEST" != 1 ]]; then
-  osascript -e 'tell application id "io.github.chenmozhe008.shandian" to quit' >/dev/null 2>&1 || true
-  sleep 1
+if [[ -L "$DEST/$APP_NAME" ]] || [[ -e "$DEST/$APP_NAME" && "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$DEST/$APP_NAME/Contents/Info.plist")" != "$APP_ID" ]]; then
+  echo "安装位置已有其他应用，已停止。" >&2; exit 1
+fi
+if [[ "$TEST" != 1 ]] && pgrep -x IDM >/dev/null; then
+  osascript -e 'tell application id "io.github.git-qiaozq.idm" to quit'
+  for ((i=0; i<60; i++)); do
+    pgrep -x IDM >/dev/null || break
+    sleep 0.5
+  done
+  if pgrep -x IDM >/dev/null; then echo "请保存任务并退出 IDM 后重试。" >&2; exit 1; fi
 fi
 BACKUP=""
 if [[ -e "$DEST/$APP_NAME" ]]; then
   # 旧版本移到废纸篓，不直接删
-  BACKUP="$HOME/.Trash/闪电全能下载-旧版-$(date +%Y%m%d%H%M%S)-$$.app"
+  BACKUP="$HOME/.Trash/IDM-旧版-$(date +%Y%m%d%H%M%S)-$$.app"
   mv "$DEST/$APP_NAME" "$BACKUP"
 fi
 if ! mv "$STAGE/$APP_NAME" "$DEST/$APP_NAME"; then
@@ -112,12 +117,12 @@ else
   echo "   未安装。下载视频网站需要它：先装 Homebrew（https://brew.sh），再运行 brew install ffmpeg"
 fi
 
-say "4/4 打开闪电全能下载"
+say "4/4 打开 IDM"
 [[ "$TEST" == 1 ]] || open "$DEST/$APP_NAME"
 cat <<'EOF'
 
 安装完成。还差一步：装浏览器扩展（网页上点下载自动交给它；下载抖音、小红书、新片场的视频也要用它）
-  1. 在闪电全能下载顶部菜单栏选「闪电全能下载 → 浏览器扩展…」，点「Chrome」或「Edge」
+  1. 在 IDM 顶部菜单栏选「IDM → 浏览器扩展…」，点「Chrome」或「Edge」
   2. 在打开的扩展管理页里，打开「开发者模式」（Chrome 在右上角，Edge 在左侧栏）
-  3. 回到闪电全能下载的窗口，点「显示文件夹」，把 BrowserExtension 文件夹拖进扩展管理页
+  3. 回到 IDM 的窗口，点「显示文件夹」，把 BrowserExtension 文件夹拖进扩展管理页
 EOF

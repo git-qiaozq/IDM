@@ -108,14 +108,14 @@ async function run(url, reply) {
   assert.equal(p.elements['media-download-selected'].disabled, true);
 
   p = await run('https://pan.baidu.com/s/11sYM1cri4rjEHfW9SwKVKg?pwd=hpyr#list/path=%2F&vmode=list');
-  assert.equal(p.elements.dl.textContent, '用闪电下载这个百度网盘分享');
+  assert.equal(p.elements.dl.textContent, '用 IDM 下载这个百度网盘分享');
   const baiduMsg = await p.click('dl');
   assert.equal(baiduMsg.type, 'downloadCloudShare');
   assert.equal(baiduMsg.url, 'https://pan.baidu.com/s/11sYM1cri4rjEHfW9SwKVKg?pwd=hpyr');
 
   p = await run('https://pan.xunlei.com/s/VOx5JWDWdgTCPIXSqUEPOlmkA1?pwd=wt54');
   assert.equal(p.elements.dl.style.display, 'none');
-  assert.match(p.elements.hint.textContent + (p.elements['cloud-notice-title']?.textContent || ''), /暂不支持闪电直接下载/);
+  assert.match(p.elements.hint.textContent + (p.elements['cloud-notice-title']?.textContent || ''), /暂不支持 IDM 直接下载/);
 
   p = await run('https://www.rrdynb.com/movie/2026/0510/59090.html', ({ type }) => {
     if (type === 'scanMedia') return { items: [] };

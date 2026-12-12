@@ -80,7 +80,7 @@
       host.style.pointerEvents="none";
     }else{
       const head=document.createElement("div");head.className="head";
-      head.innerHTML=`<span class="dot"></span><span class="title">闪电全能下载</span>`;
+      head.innerHTML=`<span class="dot"></span><span class="title">IDM</span>`;
       const x=document.createElement("button");x.type="button";x.className="x";x.textContent="×";x.title="关闭";
       head.append(x);
       const msg=document.createElement("div");msg.className="msg";msg.textContent=message;

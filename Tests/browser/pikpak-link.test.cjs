@@ -17,6 +17,7 @@ async function run(accept) {
   vm.runInContext(code, ctx);
   const result = await ctx.linkPikPak(1);
   assert.equal(result, accept);
+  assert.equal(document.title, accept ? '已关联到 IDM' : '关联失败');
   assert.equal(stored === null, accept);
 }
 Promise.all([run(true),run(false)]).then(() => console.log('PikPak 关联成功与失败保留会话测试通过')).catch(e => { console.error(e); process.exit(1); });

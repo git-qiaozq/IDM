@@ -24,7 +24,7 @@ async function setResult(status) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: MENU_ID, title: "发送到闪电 / Send to Shandian", contexts: ["link"] });
+  chrome.contextMenus.create({ id: MENU_ID, title: "发送到 IDM / Send to IDM", contexts: ["link"] });
 });
 
 async function handleLink(info) {

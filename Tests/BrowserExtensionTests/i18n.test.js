@@ -5,7 +5,7 @@ const source = fs.readFileSync('browser-extension/i18n.js', 'utf8');
 function load(language) {
   const context = { chrome: { i18n: { getUILanguage: () => language } } };
   context.globalThis = context;
-  vm.runInNewContext(source + ';globalThis.T = T; globalThis.EN = SHANDIAN_EN;', context);
+  vm.runInNewContext(source + ';globalThis.T = T; globalThis.EN = IDM_EN;', context);
   return context;
 }
 const zh = load('zh-CN'), en = load('en-US');

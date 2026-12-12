@@ -1,27 +1,25 @@
-<!-- 搜索关键词：下载工具, 全能下载器, Mac 下载工具, macOS 下载器, 磁力下载, 种子下载, BT 下载, ed2k, 迅雷替代, Mac 迅雷, IDM 替代, 下载没速度, 磁力 0 速度, 云盘离线, PikPak, 视频下载, 双语字幕, ASS 字幕, 网页音频下载, 网页音视频嗅探, B 站下载, YouTube 下载, 抖音下载, 小红书下载, 百度网盘, 阿里云盘, 夸克网盘, UC 网盘, GitHub 加速, Hugging Face 加速, 飞书文档, yt-dlp 图形界面, download manager, macos download manager, magnet downloader, torrent client, ed2k client, yt-dlp gui -->
+<!-- 搜索关键词：下载工具, 全能下载器, Mac 下载工具, macOS 下载器, 磁力下载, 种子下载, BT 下载, ed2k, 迅雷替代, Mac 迅雷, IDM, 下载没速度, 磁力 0 速度, 云盘离线, PikPak, 视频下载, 双语字幕, ASS 字幕, 网页音频下载, 网页音视频嗅探, B 站下载, YouTube 下载, 抖音下载, 小红书下载, 百度网盘, 阿里云盘, 夸克网盘, UC 网盘, GitHub 加速, Hugging Face 加速, 飞书文档, yt-dlp 图形界面, download manager, macos download manager, magnet downloader, torrent client, ed2k client, yt-dlp gui -->
 <div align="center">
 
-<img src="docs/images/icon.png" width="96" alt="闪电全能下载图标">
+<img src="docs/images/icon.png" width="96" alt="IDM 图标">
 
-# 闪电全能下载 · Shandian Download Manager
+# IDM
 
-[Mac 定制版 · 高级设置与分支同步说明](CUSTOM.md)
+**开源的 macOS 下载工具**
 
-**免费开源、无广告的 macOS 下载工具**
+IDM 支持多连接下载、视频解析、网盘转存与浏览器接管。在高级设置里可独立配置代理和自定义视频网站。
 
-「闪电」在于快：多连接分段、镜像测速优选、冷门 BT 没速度自动转交迅雷或云盘离线；<br>
-「全能」在于全：**YouTube、X、新片场、B 站、抖音、Facebook、Instagram、小红书、微信视频号**，**百度 / 阿里 / 夸克 / UC 四大网盘**，**电影磁力 / BT 种子 / ed2k / HTTP 直链**，**音效网站与网页音视频嗅探**，以及 **飞书文档视频一键打包** 与 **Hugging Face 模型批量下载**——常见想下载的，一个软件全部搞定。
+[安装 IDM](#快速安装) · [发布记录](https://github.com/git-qiaozq/IDM/releases) · [反馈问题](https://github.com/git-qiaozq/IDM/issues) · [高级设置与分支维护](CUSTOM.md) · [English](README.en.md)
 
-[下载 Mac 正式版](https://github.com/chenmozhe008/shandian-download/releases/latest) · [快速安装](#快速安装) · [English](README.en.md)
-
-[![Release](https://img.shields.io/github/v/release/chenmozhe008/shandian-download?color=E0992F&label=Release)](https://github.com/chenmozhe008/shandian-download/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Chrome & Edge](https://img.shields.io/badge/Extension-Chrome%20%7C%20Edge-4285F4)
 
 <br>
 
-<img src="docs/images/screenshot-downloading.png" alt="闪电全能下载主界面：多来源高速下载与实时速度曲线" width="880">
+<img src="docs/images/screenshot-downloading.png" alt="IDM 主界面：多来源高速下载与实时速度曲线" width="880">
+
+<sub>部分截图和演示沿用更名前的界面。</sub>
 
 </div>
 
@@ -29,46 +27,48 @@
 
 ## 主要功能
 
-- **常用资源全覆盖，连难下的都能下（全能）**：支持磁力、BT 种子、ed2k、HTTP 直链，还直接支持 **YouTube、X、新片场、B 站、抖音、Facebook、Instagram、小红书（无水印）、微信视频号**，以及 **百度 / 阿里 / 夸克 / UC 四大网盘**、**Hugging Face 模型仓库批量下载**、**飞书与轻雀文档音视频一键打包**、**音效网站与网页播放中隐藏音视频嗅探**——常见想下载的，一个软件统一管理。
-- **多连接提速，冷门资源不死等（闪电）**：HTTP 大文件自动分段并行、YouTube 4 路分片并发、**GitHub / Hugging Face** 公开文件自动测速选镜像并在中断时换站续传；磁力每次启动合并最新公开 tracker，冷门 BT 一直没速度时可自动转交本机迅雷或 PikPak 云盘离线，下完取回并清理云端副本。
+- **常用资源全覆盖，连难下的都能下**：支持磁力、BT 种子、ed2k、HTTP 直链，还直接支持 **YouTube、X、新片场、B 站、抖音、Facebook、Instagram、小红书（无水印）、微信视频号**，以及 **百度 / 阿里 / 夸克 / UC 四大网盘**、**Hugging Face 模型仓库批量下载**、**飞书与轻雀文档音视频一键打包**、**音效网站与网页播放中隐藏音视频嗅探**——常见想下载的，一个软件统一管理。
+- **多连接提速，冷门资源不死等**：HTTP 大文件自动分段并行、YouTube 4 路分片并发、**GitHub / Hugging Face** 公开文件自动测速选镜像并在中断时换站续传；磁力每次启动合并最新公开 tracker，冷门 BT 一直没速度时可自动转交本机迅雷或 PikPak 云盘离线，下完取回并清理云端副本。
 - **外语视频自动配中英双语字幕**：支持最高 4K 与仅音频，勾选字幕自动建独立文件夹；AI 模式先重排 YouTube 碎片断句并统一全片术语，输出带合理字号比例的 `.ass` 双语字幕，打开直接看，不和原英文轨冲突。
-- **浏览器扩展一键联动**：搭配 Chrome / Edge 完整版扩展，在网页上点一下就能发给闪电；支持网页音视频实时侦测与波形试听、页面直链批量抓取，以及网盘和飞书 / 轻雀文档的一键批量保存。
+- **浏览器扩展一键联动**：搭配 Chrome / Edge 完整版扩展，在网页上点一下就能发给 IDM；支持网页音视频实时侦测与波形试听、页面直链批量抓取，以及网盘和飞书 / 轻雀文档的一键批量保存。
 - **原生 Mac 应用**使用 SwiftUI 构建，资料库会将下载内容自动分为电影、视频、网盘和其他文件。你可以定时下载、管理合集，也可以边下边播。正式版支持一键更新。
 
 ---
 
 ## 快速安装
 
-### 1. 从 GitHub 下载最新版（推荐）
+### macOS 14 及以上
 
-需要 macOS 14 或更高版本。打开 [Mac 最新发布页](https://github.com/chenmozhe008/shandian-download/releases/latest)，在 Assets（附件）中选择与芯片对应的安装包。Apple 芯片选 `AppleSilicon.zip`，Intel 芯片选 `Intel.zip`。不确定芯片型号时，在苹果菜单里点「关于本机」。解压后，把「闪电全能下载」拖进「应用程序」，双击打开。
+[IDM 发布页](https://github.com/git-qiaozq/IDM/releases) 暂无正式包时，请在项目根目录运行以下命令，生成的应用位于 `dist/IDM.app`。
+
+```bash
+./script/build_app.sh package
+```
+
+本机开发版的安装、备份和恢复流程见 [维护说明](CUSTOM.md)。首次升级请保存任务并退出旧版。IDM 会在首次打开时复制下载记录并导入偏好设置。浏览器完整版扩展需要重新加载一次。
+
+有正式包后，可按芯片选择以 `AppleSilicon.zip` 或 `Intel.zip` 结尾的文件。解压后将 IDM 拖入「应用程序」。
 
 Mac 首次打开若提示「无法验证开发者」，确认安装包来自本项目发布页后，前往「系统设置 → 隐私与安全性」，点「仍要打开」。[Apple 系统说明](https://support.apple.com/zh-cn/102445)
 
-Mac 装好闪电就能直接用，下载 YouTube 等网站的高画质视频也无需手动准备组件：闪电会在下载时自动补齐 FFmpeg 与 Deno（见[视频合并与解析组件](#mac-视频合并与解析组件ffmpeg--deno)）。
-
-### 2. 让 Agent 帮你安装
-
-带本机终端或桌面操作能力的 Agent 可以代装，系统需要确认时由你操作。纯聊天助手可以给你下载链接和安装步骤。
-
-> 请帮我从闪电全能下载的 GitHub 项目页 https://github.com/chenmozhe008/shandian-download 安装最新正式版。先确认这台 Mac 的系统版本和芯片型号，再从发布页选择对应的安装包。需要我确认系统提示时，请告诉我该点哪里。装好后检查应用能否打开，并告诉我怎样按需安装 Chrome 或 Edge 扩展。
+Mac 装好 IDM 就能直接用，下载 YouTube 等网站的高画质视频也无需手动准备组件：IDM 会在下载时自动补齐 FFmpeg 与 Deno（见[视频合并与解析组件](#mac-视频合并与解析组件ffmpeg--deno)）。
 
 ### Mac 视频合并与解析组件（FFmpeg / Deno）
 
-FFmpeg 帮闪电把分开下载的画面和声音合成一个视频文件；Deno 是解析 YouTube 等网站所需的 JS 运行时。**两者都不需要你手动安装**：闪电在下载视频时会自动检测并补齐，状态可在「设置 → 下载」里查看。
+FFmpeg 帮 IDM 把分开下载的画面和声音合成一个视频文件；Deno 是解析 YouTube 等网站所需的 JS 运行时。**两者都不需要你手动安装**：IDM 在下载视频时会自动检测并补齐，状态可在「设置 → 下载」里查看。
 
 只有自动补齐失败时，下载才会提示「缺少 FFmpeg」或「缺少 YouTube 解析组件」。此时按下面的顺序处理：
 
 1. **先点应用内的一键补齐**：打开「设置 → 下载」，点「一键补齐组件」。若组件下载失败，在「设置 → 高级设置 → 代理」检查连接后重试。
-2. **仍失败时让 Agent 帮忙**：用 Codex、Claude Code 等有本机权限的 Agent 时，把这句发给它：「我用 Mac 下载视频，闪电提示缺少 FFmpeg。请检查有没有安装；需要安装时先告诉我，确认后帮我装好并验证。」
-3. **自己用 Homebrew 装**：在 Mac 上按 ⌘ + 空格，搜索并打开「终端」，输入 `brew install ffmpeg`，按回车。闪电会自动识别 `/opt/homebrew/bin` 与 `/usr/local/bin` 下的 FFmpeg。如果提示找不到 `brew`，macOS 15 及以上可先双击安装 [Homebrew 官方发布页](https://github.com/Homebrew/brew/releases/latest)里的 `.pkg` 安装包，然后重新打开「终端」再运行一次命令。macOS 14 可以请 Agent 帮忙选择兼容的 FFmpeg。
+2. **仍失败时让 Agent 帮忙**：用 Codex、Claude Code 等有本机权限的 Agent 时，把这句发给它：「我用 Mac 下载视频，IDM 提示缺少 FFmpeg。请检查有没有安装；需要安装时先告诉我，确认后帮我装好并验证。」
+3. **自己用 Homebrew 装**：在 Mac 上按 ⌘ + 空格，搜索并打开「终端」，输入 `brew install ffmpeg`，按回车。IDM 会自动识别 `/opt/homebrew/bin` 与 `/usr/local/bin` 下的 FFmpeg。如果提示找不到 `brew`，macOS 15 及以上可先双击安装 [Homebrew 官方发布页](https://github.com/Homebrew/brew/releases/latest)里的 `.pkg` 安装包，然后重新打开「终端」再运行一次命令。macOS 14 可以请 Agent 帮忙选择兼容的 FFmpeg。
 
 装好后重试这条视频即可。
 
 <details>
 <summary>FFmpeg 始终装不上时会怎样</summary>
 
-闪电不会直接失败，而是自动改用已合好的单文件音视频流，下载照常完成。但要注意这些差异：
+IDM 不会直接失败，而是自动改用已合好的单文件音视频流，下载照常完成。但要注意这些差异：
 
 - **画质上限受限**：YouTube、B 站等站点的高清流（1080p 及以上）只提供画面与声音分离的流，需要 FFmpeg 合并；已合好的单文件通常最高只到 720p。所以没有 FFmpeg 时，即使选了 1080p 或更高，实际拿到的往往只有 720p，且不会报错提示。
 - **音频不转码**：纯音频下载不再转成 m4a，可能得到 webm / opus 等格式，部分播放器不认。
@@ -79,25 +79,14 @@ FFmpeg 帮闪电把分开下载的画面和声音合成一个视频文件；Deno
 
 </details>
 
-<details>
-<summary>其他 Mac 安装方式（Homebrew 和终端脚本）</summary>
-
-已安装 Homebrew 时，可运行 `brew install --cask chenmozhe008/shandian/shandian`。
-
-也可以使用项目的 [Mac 安装脚本](script/install.sh)。脚本会按芯片选择正式版安装包，并校验文件后安装。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/chenmozhe008/shandian-download/master/script/install.sh | bash
-```
-
-</details>
+正式包发布后也可使用 [Mac 安装脚本](script/install.sh)。脚本只从 IDM 仓库下载对应芯片的安装包。
 
 ### 安装 Chrome / Edge 浏览器扩展
 
 需要从网页下载视频、网盘或文档内容时，再按下面的步骤安装浏览器扩展。
 
 - **完整版（推荐，支持视频、网盘、文档与嗅探）**：在应用内打开「浏览器扩展」引导页，点「手动安装」，在浏览器扩展页开启「开发者模式」后把 `BrowserExtension` 文件夹拖入即可，随应用自动更新。
-- **商店版（一键安装，适合直链与种子接管）**：[Chrome 商店](https://chromewebstore.google.com/detail/achpnnoffkoeomkmofbcjpnmifaeanjg) · [Edge 商店](https://microsoftedge.microsoft.com/addons/detail/onnpjcddpnfmaahjjdcibcofebfgopei)
+- **商店版**。IDM 的商店版尚未上架，已安装的原项目商店版仍可发送文件链接和种子。
 
 | 能力 | 完整版（推荐） | 商店版 |
 | --- | :---: | :---: |
@@ -105,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/chenmozhe008/shandian-download/mast
 | 点击种子文件直接交给应用 | ✓ | ✓ |
 | 磁力、ed2k 链接接管 | ✓ | — |
 | 视频页悬浮「下载」按钮（自定义视频网站 / YouTube / 抖音 / 小红书 / 新片场 / 视频号 / Facebook / Instagram / 光厂 / Pixabay） | ✓ | — |
-| 阿里云盘 / 夸克网盘 / UC 网盘页面「闪电下载」按钮 | ✓ | — |
+| 阿里云盘 / 夸克网盘 / UC 网盘页面「IDM 下载」按钮 | ✓ | — |
 | Hugging Face 模型 / 数据集仓库按文件夹批量勾选下载 | ✓ | — |
 | 网页音视频实时侦测、波形试听与批量保存 | ✓ | — |
 | 飞书 / 轻雀文档原始音视频扫描与批量下载 | ✓ | — |
@@ -151,15 +140,15 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 已完成的任务按电影、视频、网盘、其他文件自动归类，支持**边下边播**、批量管理与合集文件抽屉。关掉窗口后仍在后台下载，菜单栏实时显示速度。
 
 <div align="center">
-<img src="docs/images/screenshot-library.png" alt="闪电全能下载：自动分类电影资料库" width="880">
+<img src="docs/images/screenshot-library.png" alt="IDM：自动分类电影资料库" width="880">
 </div>
 
 ### 5. 网盘文件批量下载
 
-以夸克个人网盘为例。勾选两个文件，点网页工具栏里的「闪电下载」，两个任务就会出现在闪电队列中。阿里云盘和 UC 网盘的个人网盘页面也支持这个入口，需要安装 Chrome / Edge 完整版扩展。
+以夸克个人网盘为例。勾选两个文件，点网页工具栏里的「IDM 下载」，两个任务就会出现在 IDM 队列中。阿里云盘和 UC 网盘的个人网盘页面也支持这个入口，需要安装 Chrome / Edge 完整版扩展。
 
 <div align="center">
-<img src="docs/images/workflow-cloud-drive.gif" alt="示例操作，在夸克个人网盘中勾选两个文件，点击闪电下载后，两项任务进入闪电队列" width="760">
+<img src="docs/images/workflow-cloud-drive.gif" alt="示例操作，在夸克个人网盘中勾选两个文件，点击 IDM 下载后，两项任务进入 IDM 队列" width="760">
 
 <sub>网盘批量下载操作演示 · 使用示例文件</sub>
 </div>
@@ -181,7 +170,7 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 | 来源 | 下载方式 |
 | --- | --- |
 | 百度网盘分享 | 粘贴分享链接与提取码，首次授权官方 [bdpan](https://github.com/baidu-netdisk/bdpan-storage) 后直接保存并自动清理云端转存 |
-| 阿里云盘、夸克网盘、UC 网盘 | 在网页版个人网盘勾选文件，点完整版扩展注入的「闪电下载」按钮直下 |
+| 阿里云盘、夸克网盘、UC 网盘 | 在网页版个人网盘勾选文件，点完整版扩展注入的「IDM 下载」按钮直下 |
 | 其他网盘直链 | 直接粘贴直链，或配合 [LinkSwift](https://github.com/hmjz100/LinkSwift) 发送 |
 
 [查看网盘批量下载演示](#5-网盘文件批量下载)
@@ -216,9 +205,9 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 ## 常见问题
 
 - **macOS 打开提示「无法验证开发者」**：确认安装包来自本项目发布页后，前往「系统设置 → 隐私与安全性」，点「仍要打开」。
-- **Mac 下载视频时提示找不到 FFmpeg 或无法合并音视频**：闪电会自动补齐组件，失败时查看 [视频合并与解析组件](#mac-视频合并与解析组件ffmpeg--deno)。
+- **Mac 下载视频时提示找不到 FFmpeg 或无法合并音视频**：IDM 会自动补齐组件，失败时查看 [视频合并与解析组件](#mac-视频合并与解析组件ffmpeg--deno)。
 - **境外网站或更新服务连不上时**，在「设置 → 高级设置 → 代理」选择自定义 HTTP 代理，填入 Clash 的混合端口并测试连接。
-- **控制不了本机迅雷**：在「系统设置 → 隐私与安全性 → 辅助功能」里勾选闪电全能下载（已勾选仍无效时关掉重开一次）。
+- **控制不了本机迅雷**：在「系统设置 → 隐私与安全性 → 辅助功能」里勾选 IDM（已勾选仍无效时关掉重开一次）。
 - **修改默认保存路径**：在「设置 → 通用」中可按磁力/种子、视频平台、其他文件分别指定保存目录。
 
 ---
@@ -226,6 +215,8 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 ## 进阶：接入 AI 工具（MCP）与从源码构建
 
 ### 接入 AI 工具（MCP，可选）
+
+IDM 的服务名为 `idm`。旧配置请将可执行路径更新为 `/Applications/IDM.app/Contents/MacOS/idm-mcp`。
 
 内置本机 MCP 服务（仅在本机运行，支持提交任务、查进度、暂停和继续，**不能删除任务或文件**）。在「设置 → AI 工具」复制配置即可接入：
 
@@ -238,16 +229,17 @@ BT 或磁力任务长期没人做种、一直没速度时，可自动转交本�
 ### 从源码构建
 
 ```bash
-swift build -c release          # 编译 SwiftUI 应用
-./script/build_engine.sh        # 编译定制版 Gopeed v1.9.3 内核（需 Go 环境）
-./script/build_app.sh package   # 打包为 dist/闪电全能下载.app
+./script/test_custom.sh
+./script/build_app.sh package   # 打包为 dist/IDM.app
 ```
 
-下载内核补丁位于 `engine/shandian-gopeed-v1.9.3.patch`（含重启免重校验、全局限速、边下边播、限流退避重试等）。构建脚本中的路径请按本机环境调整。
+下载内核补丁位于 `engine/shandian-gopeed-v1.9.3.patch`（含重启免重校验、全局限速、边下边播、限流退避重试等）。首次构建会按需准备 Go 工具链及下载内核。
 
 ---
 
 ## 致谢与声明
+
+IDM 由 [@git-qiaozq](https://github.com/git-qiaozq) 独立维护，基于 [@chenmozhe008 的闪电全能下载](https://github.com/chenmozhe008/shandian-download) 开发，沿用原项目的 GPL-3.0 许可。
 
 - **致谢**：[Gopeed](https://github.com/GopeedLab/gopeed)（下载内核）· [yt-dlp](https://github.com/yt-dlp/yt-dlp)（视频解析）· [FFmpeg](https://ffmpeg.org)（音视频封装）
 - **声明**：本软件仅供个人下载有权获取的内容，请遵守各平台服务条款与当地法律法规；实际下载权限、画质、字幕轨与速度取决于目标站点及网络条件；使用在线 AI 字幕服务时，字幕文本会发送至你自行配置的服务商。README 截图与演示动图使用示例数据。

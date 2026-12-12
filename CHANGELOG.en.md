@@ -1,5 +1,11 @@
 # What's New
 
+## 0.22.98 · 2026-12-12（开发版）
+
+- The app is now called IDM. Your download tasks, settings and custom sites carry over on first launch.
+- Reload the renamed browser extension once. Existing download links still work.
+- Release notes and feedback now point to the IDM project.
+
 ## 0.22.97 · 2026-12-12（开发版）
 
 - The About page and installation guide now cover only the Mac app.

@@ -2,7 +2,7 @@
 // 按钮放在独立的 Shadow DOM 里叠在页面上方，不改页面自己的元素和脚本（抖音会检查脚本被改动，见 douyin-hook.js）。
 // 不引用 i18n.js：它加载时会翻译整页文字，只能给扩展自己的面板用。
 // 内置站点通过清单加载。自定义网站由后台在名单匹配后注入同一函数，使用独立脚本环境。
-function installShandianVideoButton(customHost = "") {
+function installIDMVideoButton(customHost = "") {
   const customPage = Boolean(customHost);
   if (customPage && location.hostname !== customHost) return false;
   const existing = globalThis.__shandianVideoButton;
@@ -14,8 +14,8 @@ function installShandianVideoButton(customHost = "") {
   const zh = (chrome.i18n?.getUILanguage?.() || "zh").toLowerCase().startsWith("zh");
   const words = {
     idle: zh ? "下载" : "Download",
-    busy: zh ? "正在交给闪电…" : "Sending…",
-    done: zh ? "已交给闪电全能下载" : "Sent to Shandian",
+    busy: zh ? "正在交给 IDM…" : "Sending…",
+    done: zh ? "已交给 IDM" : "Sent to IDM",
     fail: zh ? "未能添加，可点工具栏图标重试" : "Couldn't add. Retry from the toolbar icon",
   };
   const hostName = location.hostname.toLowerCase();
@@ -158,4 +158,4 @@ function installShandianVideoButton(customHost = "") {
   return true;
 }
 
-if (typeof document !== "undefined") installShandianVideoButton();
+if (typeof document !== "undefined") installIDMVideoButton();

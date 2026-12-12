@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
-# build_app.sh [run|package] —— 编译、打包成 dist/闪电全能下载.app（run 时顺便打开）
+# build_app.sh [run|package] —— 编译、打包成 dist/IDM.app（run 时顺便打开）
 # ARCH=arm64|x86_64 指定芯片（默认本机）；本机以外的芯片只打包到 dist/<芯片>/，不会打开
 set -euo pipefail
-APP_NAME="闪电全能下载"; EXECUTABLE_NAME="Shandian"; BUNDLE_ID="io.github.chenmozhe008.shandian"; APP_VERSION="0.22.97"
+APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.22.98"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in arm64) GOARCH=arm64 ;; x86_64) GOARCH=amd64 ;; *) echo "ARCH 只能是 arm64 或 x86_64"; exit 1 ;; esac
-ENGINE_BIN="${SHANDIAN_ENGINE_BIN:-/Volumes/Jack Feng/DevData/ShandianBuild/gopeed-shandian-$GOARCH}"
-if [[ -z "${SHANDIAN_ENGINE_BIN:-}" && ! -x "$ENGINE_BIN" && "${SHANDIAN_RELEASE_BUILD:-0}" != 1 ]]; then
-  ENGINE_BIN="${SHANDIAN_ENGINE_DIR:-$ROOT/tmp/native-engine}/gopeed-shandian-$GOARCH"
-  if [[ ! -x "$ENGINE_BIN" || script/build_engine.sh -nt "$ENGINE_BIN" || engine/shandian-gopeed-v1.9.3.patch -nt "$ENGINE_BIN" ]]; then
-    SHANDIAN_ENGINE_ARCHS="$GOARCH" ./script/build_engine.sh
-  fi
+ENGINE_BIN="${IDM_ENGINE_BIN:-${IDM_ENGINE_DIR:-$ROOT/tmp/native-engine}/gopeed-idm-$GOARCH}"
+if [[ -z "${IDM_ENGINE_BIN:-}" && ( ! -x "$ENGINE_BIN" || script/build_engine.sh -nt "$ENGINE_BIN" || engine/shandian-gopeed-v1.9.3.patch -nt "$ENGINE_BIN" ) ]]; then
+  IDM_ENGINE_ARCHS="$GOARCH" ./script/build_engine.sh
 fi
 if [[ ! -x "$ENGINE_BIN" ]]; then
   echo "找不到可执行的下载内核：${ENGINE_BIN}。请先运行 script/build_engine.sh 编译内核。" >&2
   exit 1
 fi
 if [[ "$ARCH" == "$(uname -m)" ]]; then APP="$ROOT/dist/$APP_NAME.app"; else APP="$ROOT/dist/$ARCH/$APP_NAME.app"; fi
-APP="${SHANDIAN_BUILD_APP_PATH:-$APP}"
+APP="${IDM_BUILD_APP_PATH:-$APP}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
 security find-identity -v -p codesigning 2>/dev/null | grep -q "$CODESIGN_IDENTITY" || CODESIGN_IDENTITY="-"
 
@@ -37,7 +34,7 @@ check_changelog() {
 }
 
 DEV_BUILD=1
-if [[ "${SHANDIAN_RELEASE_BUILD:-0}" == "1" ]]; then
+if [[ "${IDM_RELEASE_BUILD:-0}" == "1" ]]; then
   if [[ -n "$(git status --porcelain 2>/dev/null)" ]] || ! git rev-parse -q --verify "refs/tags/v${APP_VERSION}^{commit}" >/dev/null || [[ "$(git rev-parse HEAD)" != "$(git rev-parse "refs/tags/v${APP_VERSION}^{commit}")" ]]; then
     echo "正式打包需要干净的工作区，以及指向当前提交的 v${APP_VERSION} 标签。" >&2
     exit 1
@@ -105,28 +102,32 @@ plutil -lint -s "$ZH_LPROJ/Localizable.strings"
 printf '"CFBundleName" = "%s";\n"CFBundleDisplayName" = "%s";\n' "$APP_NAME" "$APP_NAME" > "$ZH_LPROJ/InfoPlist.strings"
 # 隐私授权框里的说明（中文）；不写这段系统只给一句干巴巴的「想访问下载文件夹中的文件」
 cat >> "$ZH_LPROJ/InfoPlist.strings" <<'STRINGS'
-"NSDownloadsFolderUsageDescription" = "闪电要读「下载」里的任务文件夹，才能显示交给迅雷的那些任务的进度。";
-"NSDesktopFolderUsageDescription" = "只有当你把下载保存到「桌面」时，闪电才会用到这个文件夹。";
-"NSDocumentsFolderUsageDescription" = "只有当你把下载保存到「文稿」时，闪电才会用到这个文件夹。";
-"NSRemovableVolumesUsageDescription" = "只有当你把下载目录设在移动硬盘上时，闪电才会读到它。";
-"NSNetworkVolumesUsageDescription" = "只有当你把下载目录设在网络磁盘上时，闪电才会读到它。";
+"NSDownloadsFolderUsageDescription" = "IDM 要读「下载」里的任务文件夹，才能显示交给迅雷的那些任务的进度。";
+"NSDesktopFolderUsageDescription" = "只有当你把下载保存到「桌面」时，IDM 才会用到这个文件夹。";
+"NSDocumentsFolderUsageDescription" = "只有当你把下载保存到「文稿」时，IDM 才会用到这个文件夹。";
+"NSRemovableVolumesUsageDescription" = "只有当你把下载目录设在移动硬盘上时，IDM 才会读到它。";
+"NSNetworkVolumesUsageDescription" = "只有当你把下载目录设在网络磁盘上时，IDM 才会读到它。";
 STRINGS
 # 强调色（琥珀）：侧栏选中行、按钮等系统控件跟随它；SwiftPM 不编译 xcassets，这里用 actool 单独编
 # actool 必须写一份 partial Info.plist，但下面的 Info.plist 是手写的、用不到它：写到系统临时目录，用完删掉
 if xcrun --find actool >/dev/null 2>&1; then
-  ASSETS_PLIST="$(mktemp -t shandian-assets).plist"
+  ASSETS_PLIST="$(mktemp -t idm-assets).plist"
   xcrun actool "$ROOT/Resources/Assets.xcassets" --compile "$APP/Contents/Resources" --platform macosx \
     --minimum-deployment-target 14.0 --accent-color AccentColor --output-partial-info-plist "$ASSETS_PLIST" >/dev/null
   rm -f "$ASSETS_PLIST" "${ASSETS_PLIST%.plist}"
-elif [[ "$DEV_BUILD" == 1 && -f "/Applications/$APP_NAME.app/Contents/Resources/Assets.car" ]]; then
-  echo "当前命令行工具没有 actool，开发版沿用已安装应用的强调色资源。"
-  cp "/Applications/$APP_NAME.app/Contents/Resources/Assets.car" "$APP/Contents/Resources/"
 elif [[ "$DEV_BUILD" == 1 ]]; then
-  echo "当前命令行工具没有 actool，开发版使用系统强调色。"
+  # 首次从旧版升级时，还没有同名的 IDM.app。
+  for installed in "/Applications/$APP_NAME.app" "/Applications/闪电全能下载.app"; do
+    if [[ -f "$installed/Contents/Resources/Assets.car" ]]; then
+      echo "开发版沿用已安装应用的强调色资源。"
+      cp "$installed/Contents/Resources/Assets.car" "$APP/Contents/Resources/"
+      break
+    fi
+  done
+  [[ -f "$APP/Contents/Resources/Assets.car" ]] || echo "开发版使用系统强调色。"
 else
   echo "正式版需要安装 Xcode 以编译颜色资源。" >&2; exit 1
 fi
-UPSTREAM_VERSION="$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+ · / && !/（开发版）$/ {print $2;exit}' CHANGELOG.md)"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -142,20 +143,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSAccentColorName</key><string>AccentColor</string>
   <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
-  <key>SDUpstreamVersion</key><string>$UPSTREAM_VERSION</string>
   <key>SDDevBuild</key><string>$DEV_BUILD</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>Shandian reads tasks inside your Downloads folder to show the progress of downloads it handed to Thunder.</string>
-  <key>NSDesktopFolderUsageDescription</key><string>Shandian only touches the Desktop for downloads you choose to save there.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>Shandian only touches Documents for downloads you choose to save there.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>Shandian only touches external drives that hold download folders you picked.</string>
-  <key>NSNetworkVolumesUsageDescription</key><string>Shandian only touches network volumes that hold download folders you picked.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>IDM reads tasks inside your Downloads folder to show the progress of downloads it handed to Thunder.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>IDM only touches the Desktop for downloads you choose to save there.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>IDM only touches Documents for downloads you choose to save there.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>IDM only touches external drives that hold download folders you picked.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>IDM only touches network volumes that hold download folders you picked.</string>
   <key>CFBundleURLTypes</key><array>
     <dict><key>CFBundleURLName</key><string>磁力链接</string><key>CFBundleURLSchemes</key><array><string>magnet</string></array></dict>
     <dict><key>CFBundleURLName</key><string>ed2k 链接</string><key>CFBundleURLSchemes</key><array><string>ed2k</string></array></dict>
-    <dict><key>CFBundleURLName</key><string>闪电全能下载</string><key>CFBundleURLSchemes</key><array><string>shandian</string></array></dict>
+    <dict><key>CFBundleURLName</key><string>IDM</string><key>CFBundleURLSchemes</key><array><string>idm</string><string>shandian</string></array></dict>
   </array>
   <key>CFBundleDocumentTypes</key><array>
     <dict><key>CFBundleTypeName</key><string>BitTorrent 种子</string><key>CFBundleTypeRole</key><string>Viewer</string>
@@ -166,8 +166,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 # 给 AI 工具用的 MCP 服务，先于 App 本身签名
-cp "$(dirname "$BIN")/ShandianMCP" "$APP/Contents/MacOS/shandian-mcp"
-codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.mcp" --timestamp=none "$APP/Contents/MacOS/shandian-mcp"
+cp "$(dirname "$BIN")/IDMMCP" "$APP/Contents/MacOS/idm-mcp"
+codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.mcp" --timestamp=none "$APP/Contents/MacOS/idm-mcp"
 # 内核和 yt-dlp 原来是 ad-hoc 签名（identifier 是 a.out）：系统隐私授权把这种程序当「没身份的陌生人」，
 # 换成同一张证书签，身份跟着 App 走，读「下载」的授权才可能沿用（11-15 老弹授权框的诱因之一）
 codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.engine" --timestamp=none "$APP/Contents/Resources/gopeed"
@@ -200,7 +200,7 @@ cleanup_previous_outputs() {
       for app in "$d"/*.app "$d"/*/*.app; do
         [[ -e "$app" ]] && { "$lsr" -u "$app" >/dev/null 2>&1 || true; }
       done
-      name="闪电构建-$(basename "$base")-$(basename "$d")-$(date +%Y%m%d%H%M%S)"
+      name="IDM 构建-$(basename "$base")-$(basename "$d")-$(date +%Y%m%d%H%M%S)"
       mv "$d" "$trash/$name" 2>/dev/null && echo "已把上一版产物移入废纸篓：${d#"$ROOT"/}"
     done
   done
@@ -208,16 +208,12 @@ cleanup_previous_outputs() {
   if [[ "$cur" != "$ROOT/dist"* && -d "$ROOT/dist" ]]; then
     while IFS= read -r app; do "$lsr" -u "$app" >/dev/null 2>&1 || true; done \
       < <(find "$ROOT/dist" -maxdepth 3 -name "*.app" -type d 2>/dev/null)
-    mv "$ROOT/dist" "$trash/闪电构建-dist-$(date +%Y%m%d%H%M%S)" 2>/dev/null && echo "已把旧 dist 移入废纸篓"
+    mv "$ROOT/dist" "$trash/IDM 构建-dist-$(date +%Y%m%d%H%M%S)" 2>/dev/null && echo "已把旧 dist 移入废纸篓"
   fi
 }
 cleanup_previous_outputs
 if [[ "${1:-run}" == "--install-dev" ]]; then
   [[ "$DEV_BUILD" == 1 && "$ARCH" == "$(uname -m)" ]] || { echo '只能安装本机架构的开发构建。' >&2; exit 1; }
-  if [[ -x "$HOME/Coding/tools/mac-app-workflow/install-dev.sh" ]]; then
-    "$HOME/Coding/tools/mac-app-workflow/install-dev.sh" shandian "$APP"
-  else
-    "$ROOT/script/install_dev_local.sh" "$APP"
-  fi
+  "$ROOT/script/install_dev_local.sh" "$APP"
 fi
-if [[ "${1:-run}" == "run" && "$ARCH" == "$(uname -m)" ]]; then pkill -x "$EXECUTABLE_NAME" 2>/dev/null || true; sleep 0.5; open -n "$APP"; fi
+if [[ "${1:-run}" == "run" && "$ARCH" == "$(uname -m)" ]]; then open "$APP"; fi

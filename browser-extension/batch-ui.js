@@ -46,10 +46,10 @@ var T = globalThis.T || ((text, values) => text.replace(/\{(\w+)\}/g, (_, key) =
         try {
           const response = await chrome.runtime.sendMessage({ type: 'downloadLinks', tabId: tab.id, urls });
           if (!response?.ok) throw new Error('交接失败');
-          hint.textContent = T('已交给闪电处理 {n} 个链接，请在应用中确认任务；取消后可重新选择。', { n: urls.length });
+          hint.textContent = T('已交给 IDM 处理 {n} 个链接，请在应用中确认任务；取消后可重新选择。', { n: urls.length });
           for (const check of checks) if (check.checked) check.checked = false;
           update();
-        } catch (_) { hint.textContent = T('没能交给闪电，请确认应用已打开后重试。'); update(); }
+        } catch (_) { hint.textContent = T('没能交给 IDM，请确认应用已打开后重试。'); update(); }
       };
       actions.hidden = items.length === 0; update();
       hint.textContent = items.length ? T('找到 {n} 个链接（最多显示 100 个）。', { n: items.length }) + (response.checked ? '' : T('未能检查已有任务。')) + T('需要登录的直链可能无法下载。') : T('当前页面没有找到磁力、种子或常见文件直链。');

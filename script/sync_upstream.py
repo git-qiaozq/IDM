@@ -82,9 +82,13 @@ def prepare_install(notes):
     # 合并源码本身不算安装。实际安装时才递增版本并写入本次用户可见的变化。
     build = Path(BUILD).read_text()
     numbers = [version(build), version(git("show", TIP + ":" + BUILD))]
-    installed = Path("/Applications/闪电全能下载.app/Contents/Info.plist")
-    if installed.exists():
-        numbers.append(plistlib.loads(installed.read_bytes())["CFBundleShortVersionString"])
+    for app, identifier in (("IDM", "io.github.git-qiaozq.idm"), ("闪电全能下载", "io.github.chenmozhe008.shandian")):
+        installed = Path(f"/Applications/{app}.app/Contents/Info.plist")
+        if installed.exists():
+            info = plistlib.loads(installed.read_bytes())
+            if info.get("CFBundleIdentifier") == identifier:
+                numbers.append(info["CFBundleShortVersionString"])
+                break
     major, minor, patch = max(tuple(map(int, n.split("."))) for n in numbers)
     number = f"{major}.{minor}.{patch + 1}"
     title = f"## {number} · {datetime.date.today()}（开发版）"
@@ -105,7 +109,7 @@ def preview():
     pending = not ancestor(TIP, MAIN)
     if not pending:
         print("main 已包含官方最新提交。")
-    elif re.search(r"(?im)^\+[^+].*(代理|proxy)", git("diff", "-U0", base, TIP, "--", "Sources/Shandian")):
+    elif re.search(r"(?im)^\+[^+].*(代理|proxy)", git("diff", "-U0", base, TIP, "--", "Sources/Shandian", "Sources/IDM")):
         print("官方也有代理改动，请比较功能和测试结果，确认覆盖后再移除重复实现。", flush=True)
     return base, pending
 

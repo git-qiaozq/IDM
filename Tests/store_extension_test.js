@@ -36,7 +36,7 @@ const run = url => context.handleLink({ menuItemId: "shandian-file-link", linkUr
     assert.ok(messages.extensionName.message && messages.extensionDescription.message);
   }
   assert.equal(allowed("https://example.org/manual.pdf?download=1"), true);
-  const linksSource = fs.readFileSync(path.join(__dirname, "../Sources/Shandian/Links.swift"), "utf8");
+  const linksSource = fs.readFileSync(path.join(__dirname, "../Sources/IDM/Links.swift"), "utf8");
   const hosts = linksSource.match(/static let videoHosts\s*=\s*\[([^\]]+)\]/s)?.[1].match(/"([^"]+)"/g)?.map(s => s.slice(1, -1));
   assert.ok(hosts?.length, "Cannot verify the desktop video-site list");
   for (const host of hosts) assert.equal(allowed(`https://${host}/file.zip`), false, `${host} would route to the video downloader`);

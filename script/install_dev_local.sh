@@ -1,25 +1,44 @@
 #!/bin/bash
-# 未安装上游作者的辅助工具时，原位替换本机开发版。备份不用 .app 后缀，避免抢占网址关联。
+# 原位更新开发版。首次升级仅接管标识匹配的旧开发版，保留正式版和其他同名应用。
 set -euo pipefail
 src="$1"
-name="闪电全能下载.app"
-target="/Applications/$name"
-bundle="io.github.chenmozhe008.shandian"
+name="IDM.app"
+apps=/Applications
+target="$apps/$name"
+bundle="io.github.git-qiaozq.idm"
+legacy="$apps/闪电全能下载.app"
+legacy_id="io.github.chenmozhe008.shandian"
 lsr="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 info() { /usr/bin/plutil -extract "$2" raw -o - "$1/Contents/Info.plist"; }
-
 [[ "$(info "$src" CFBundleIdentifier)" == "$bundle" && "$(info "$src" SDDevBuild)" == 1 ]]
-[[ -x "$src/Contents/MacOS/Shandian" && -x "$src/Contents/Resources/gopeed" ]]
-if [[ -e "$target" ]]; then
-  [[ ! -L "$target" && "$(info "$target" CFBundleIdentifier)" == "$bundle" && ! "$target" -ef "$src" ]] || {
+[[ -x "$src/Contents/MacOS/IDM" && -x "$src/Contents/MacOS/idm-mcp" && -x "$src/Contents/Resources/gopeed" ]]
+
+previous="$target"
+if [[ -L "$target" ]]; then
+  echo 'IDM 安装位置是符号链接，已停止。' >&2; exit 1
+elif [[ -e "$target" ]]; then
+  [[ "$(info "$target" CFBundleIdentifier)" == "$bundle" && ! "$target" -ef "$src" ]] || {
     echo "安装位置或应用标识不符，已停止。" >&2; exit 1
   }
+elif [[ -d "$legacy" && ! -L "$legacy" && "$(info "$legacy" CFBundleIdentifier)" == "$legacy_id" &&
+        "$(info "$legacy" SDDevBuild)" == 1 ]]; then
+  previous="$legacy"
 fi
-stage="$(mktemp -d /Applications/.shandian-dev.XXXXXX)"
+
+stage="$(mktemp -d "$apps/.idm-dev.XXXXXX")"
 backup=""
+complete=0
+placed=0
 finish_install() {
-  if [[ -n "$backup" && -d "$backup" && ! -e "$target" ]]; then
-    mv "$backup" "$target" && "$lsr" -f "$target" || echo "旧版保存在 $backup" >&2
+  if [[ "$complete" != 1 ]]; then
+    # 新版已就位但注册失败时，同样恢复旧包的原始名称和位置。
+    if [[ "$placed" == 1 && -d "$target" ]]; then
+      "$lsr" -u "$target" >/dev/null 2>&1 || true
+      mv "$target" "$stage/$name" || true
+    fi
+    if [[ -n "$backup" && -d "$backup" && ! -e "$previous" ]]; then
+      mv "$backup" "$previous" && "$lsr" -f "$previous" || echo "旧版备份位置 $backup" >&2
+    fi
   fi
   rm -rf "$stage"
 }
@@ -27,30 +46,40 @@ trap finish_install EXIT
 ditto "$src" "$stage/$name"
 codesign --verify --deep --strict "$stage/$name"
 
-if pgrep -x Shandian >/dev/null; then
-  osascript -e 'tell application id "io.github.chenmozhe008.shandian" to quit'
-  for ((i=0;i<60;i++)); do
-    pgrep -x Shandian >/dev/null || break
-    sleep 0.5
-  done
-  if pgrep -x Shandian >/dev/null; then
-    echo "闪电仍在运行，请保存任务并退出后重试。" >&2
+quit_if_running() {
+  local process="$1" identifier="$2" i
+  if pgrep -x "$process" >/dev/null; then
+    osascript -e "tell application id \"$identifier\" to quit"
+    for ((i=0;i<60;i++)); do
+      pgrep -x "$process" >/dev/null || return 0
+      sleep 0.5
+    done
+    echo "请保存下载任务并正常退出 $process 后重试。" >&2
     exit 1
   fi
-fi
-if [[ -d "$target" ]]; then
-  root="$HOME/Library/Application Support/ShandianDownload-Backups"
+}
+if [[ "$previous" == "$legacy" ]]; then quit_if_running Shandian "$legacy_id"; fi
+quit_if_running IDM "$bundle"
+
+if [[ -d "$previous" ]]; then
+  root="$HOME/Library/Application Support/IDM-Backups"
   mkdir -p "$root"
-  dir="$(mktemp -d "$root/$(info "$target" CFBundleShortVersionString)-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
-  backup="$dir/$name.backup"
-  "$lsr" -u "$target" >/dev/null 2>&1 || true
-  mv "$target" "$backup"
+  dir="$(mktemp -d "$root/$(info "$previous" CFBundleShortVersionString)-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
+  backup="$dir/$(basename "$previous").backup"
+  "$lsr" -u "$previous" >/dev/null 2>&1 || true
+  mv "$previous" "$backup" || { "$lsr" -f "$previous" || true; exit 1; }
   echo "已保留上一版 $backup"
 fi
 mv "$stage/$name" "$target"
+placed=1
 "$lsr" -u "$src" >/dev/null 2>&1 || true
 "$lsr" -f "$target" >/dev/null
-if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -F "$bundle" >/dev/null; then
+complete=1
+
+# Dock 里没有旧条目就不添加。只更新指向被替换的旧开发版的条目，保留位置和其余图标。
+if [[ "$previous" == "$legacy" ]] && defaults read com.apple.dock persistent-apps 2>/dev/null | grep -F "$legacy_id" >/dev/null; then
+  python3 "$(dirname "$0")/migrate_dock.py" "$previous" "$target" || echo "Dock 图标刷新失败，应用已安装。" >&2
+elif defaults read com.apple.dock persistent-apps 2>/dev/null | grep -F "$bundle" >/dev/null; then
   killall -HUP Dock 2>/dev/null || true
 fi
 echo "已安装开发版 $(info "$target" CFBundleShortVersionString)  $target"

@@ -2,20 +2,20 @@
 // 登录令牌只用于阿里云盘接口，不存入扩展，也不交给下载器。
 async function aliInPage(refreshFiles = null) {
   const shareId = location.pathname?.match(/^\/s\/([^/]+)/)?.[1];
-  if (shareId) return { needsSave:true, error:"先点「立即保存」，再到自己网盘的列表视图选中文件，点「闪电下载」。\n文件相同；闪电便于统一管理，支持批量、续传和多连接，部分场景可能更快。实际速度取决于网络和网盘策略。" };
+  if (shareId) return { needsSave:true, error:"先点「立即保存」，再到自己网盘的列表视图选中文件，点「IDM 下载」。\n文件相同；IDM 便于统一管理，支持批量、续传和多连接，部分场景可能更快。实际速度取决于网络和网盘策略。" };
   // 原生视图切换保留选中项；只在网格视图时切换一次，等待列表真正出现。
   const gridView = () => document.querySelector?.('[class*="node-list-grid-view--"]');
   const visible = el => el && el.offsetParent !== null;
   if (visible(gridView())) {
     const toggle = document.querySelector?.('[class^="switch-wrapper--"]');
-    if (!toggle?.click) return {error:"请先切换到列表视图，再点击闪电下载。"};
+    if (!toggle?.click) return {error:"请先切换到列表视图，再点击 IDM 下载。"};
     toggle.click();
     let ready = false;
     for (let wait = 0; wait < 30; wait++) {
       if (!visible(gridView()) && visible(document.querySelector('[class*="node-list-table-view--"]'))) { ready = true; break; }
       await new Promise(resolve => setTimeout(resolve,100));
     }
-    if (!ready) return {error:"列表视图尚未加载完成，请稍候再点击闪电下载。"};
+    if (!ready) return {error:"列表视图尚未加载完成，请稍候再点击 IDM 下载。"};
   }
   let shareToken = "";
   const nodes = document.querySelectorAll('[class*="node-list"], [class*="file-list"]');
@@ -71,7 +71,7 @@ async function aliInPage(refreshFiles = null) {
     if (response.ok && !result.code) return result;
     const code = String(result.code || '').toLowerCase();
     if (/share.*(?:pwd|password|token)/.test(code)) return {error:"分享访问验证未通过，请先在分享页完成提取码或访问验证后重试。"};
-    if (/share.*(?:save|transfer)|notsaved|savefirst/.test(code)) return {needsSave:true,error:"网盘要求先保存这些文件，请使用分享页的保存功能，保存后在个人文件页选择文件并点击闪电下载。"};
+    if (/share.*(?:save|transfer)|notsaved|savefirst/.test(code)) return {needsSave:true,error:"网盘要求先保存这些文件，请使用分享页的保存功能，保存后在个人文件页选择文件并点击 IDM 下载。"};
     if (/vip|membership/.test(code)) return {error:"阿里云盘返回会员权益限制，请查看网盘页面的具体要求。"};
     if (response.status === 401 || /access.?token|authentication|invalid.*token|token.*(?:invalid|expired)|unauthorized/.test(code)) {
       return { error: "阿里云盘登录已过期，请刷新页面；若仍失败，请重新登录后再下载。" };
@@ -82,7 +82,7 @@ async function aliInPage(refreshFiles = null) {
     if (response.status === 403) return { error: "阿里云盘拒绝了下载请求，请刷新页面并确认登录状态及文件权限。" };
     if (response.status === 404 || /notfound|filenotexist/.test(code)) return { error: "文件已被移走或删除，请刷新文件列表后重试。" };
     if (response.status >= 500) return { retryable:true, error: "阿里云盘服务暂时异常，请稍后重试。" };
-    const hint = shareId ? "分享页直接取链未成功。可使用网页保存功能，保存后在个人文件页选择文件并点击闪电下载。" : "请刷新页面后重试。";
+    const hint = shareId ? "分享页直接取链未成功。可使用网页保存功能，保存后在个人文件页选择文件并点击 IDM 下载。" : "请刷新页面后重试。";
     const publicCode = /^[a-zA-Z0-9_.-]{1,64}$/.test(String(result.code || "")) ? `（${result.code}）` : "";
     return { error: `阿里云盘未能获取下载地址${publicCode}。${hint}` };
   };
@@ -148,7 +148,7 @@ async function aliSend(tab) {
     const post = () => fetch(APP, { method: "POST", headers: { "Content-Type": "application/json" }, body }).then((r) => r.ok);
     let ok = await post().catch(() => null);
     if (ok === null && await launchApp(tab.id)) ok = await post().catch(() => false);
-    if (!ok) return { ok: false, error: "没能交给闪电全能下载，请确认应用已打开" };
+    if (!ok) return { ok: false, error: "没能交给 IDM，请确认应用已打开" };
     sent++;
   }
   return { ok: true, sent };

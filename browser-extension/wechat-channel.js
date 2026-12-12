@@ -73,9 +73,9 @@ async function showWeChatContinue(tab, bridgeId, ticket) {
     login: T("请登录腾讯元宝，然后继续下载这个视频。"),
     retry: T("继续下载视频号"),
     running: T("正在解析…"),
-    done: T("已交给闪电全能下载，请在应用中查看进度。"),
+    done: T("已交给 IDM，请在应用中查看进度。"),
     failed: T("腾讯元宝暂时未能解析此视频，可继续下载重试。"),
-    expired: T("请求已过期，请回到闪电重新点击下载。")
+    expired: T("请求已过期，请回到 IDM 重新点击下载。")
   };
   await chrome.scripting.executeScript({
     target: {tabId: tab.id}, args: [ticket, bridgeId, messages],

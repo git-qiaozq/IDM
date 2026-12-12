@@ -40,18 +40,18 @@ const takeOver = async (id, url) => {
   // 脚本载入时先恢复一次，避免上次没来得及恢复
   assert.deepEqual(ui, [true]);
 
-  // 闪电收到字节后：接管期间关闭浏览器下载气泡，浏览器原任务暂停后取消，最后恢复显示
+  // IDM 收到字节后：接管期间关闭浏览器下载气泡，浏览器原任务暂停后取消，最后恢复显示
   await takeOver(1, 'https://cdn.example/a.mp4');
   assert.deepEqual(ui, [true, false, true]);
   assert.deepEqual(events.map(e => e[0]), ['pause', 'cancel']);
 
-  // 闪电没接住：恢复浏览器原任务，也要恢复下载气泡
+  // IDM 没接住：恢复浏览器原任务，也要恢复下载气泡
   events.length = 0; ui.length = 0; appAccepts = false;
   await takeOver(2, 'https://cdn.example/b.mp4');
   assert.deepEqual(ui, [false, true]);
   assert.deepEqual(events.map(e => e[0]), ['pause', 'resume']);
 
-  // 闪电后来失败：交回浏览器，同样恢复下载气泡
+  // IDM 后来失败：交回浏览器，同样恢复下载气泡
   events.length = 0; ui.length = 0; appAccepts = true; state = 'failed';
   await takeOver(3, 'https://cdn.example/c.mp4');
   assert.deepEqual(ui, [false, true]);

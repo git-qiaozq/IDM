@@ -1,5 +1,5 @@
 name: macOS 版 Bug 反馈 / Bug Report
-description: 反馈 macOS 版闪电全能下载的使用问题或异常
+description: 反馈 macOS 版IDM的使用问题或异常
 labels: ["bug", "macos"]
 body:
   - type: input

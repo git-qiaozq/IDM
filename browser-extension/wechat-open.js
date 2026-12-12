@@ -7,7 +7,7 @@
   const button = document.getElementById("channel-retry");
   if (!status || !button) return;
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ticket)) {
-    status.textContent = T("请求已过期，请回到闪电重新点击下载。");
+    status.textContent = T("请求已过期，请回到 IDM 重新点击下载。");
     return;
   }
   async function download() {
@@ -16,10 +16,10 @@
     let result;
     try { result = await chrome.runtime.sendMessage({ type: "startWeChatHandoff", ticket }); }
     catch (_) {}
-    status.textContent = result?.ok ? T("已交给闪电全能下载，请在应用中查看进度。") :
+    status.textContent = result?.ok ? T("已交给 IDM，请在应用中查看进度。") :
       result?.login ? T("请登录腾讯元宝，然后继续下载这个视频。") :
       result?.retry ? T("腾讯元宝暂时未能解析此视频，可继续下载重试。") :
-      T("请求已过期，请回到闪电重新点击下载。");
+      T("请求已过期，请回到 IDM 重新点击下载。");
     button.hidden = !result?.retry;
     button.disabled = !result?.retry;
   }

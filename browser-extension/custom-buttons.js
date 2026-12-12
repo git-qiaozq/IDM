@@ -39,10 +39,10 @@ const customButtons = (() => {
         return;
       }
       await chrome.scripting.executeScript({
-        target: { tabId: tab.id }, func: installShandianVideoButton, args: [url.hostname]
+        target: { tabId: tab.id }, func: installIDMVideoButton, args: [url.hostname]
       });
     } catch (_) {
-      // 闪电尚未启动、标签页已关闭或浏览器不允许注入。下次激活页面时再检查。
+      // IDM 尚未启动、标签页已关闭或浏览器不允许注入。下次激活页面时再检查。
     } finally {
       if (pending.get(tab.id) === token) pending.delete(tab.id);
     }

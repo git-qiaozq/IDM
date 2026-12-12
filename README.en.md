@@ -1,23 +1,24 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="96" alt="Shandian icon">
+<img src="docs/images/icon.png" width="96" alt="IDM icon">
 
-# Shandian Download Manager
+# IDM
 
-**Free, ad-free, open-source download manager for macOS**
+**An open-source download manager for macOS**
 
-Built to be **fast** (multi-connection HTTP, mirror racing, stalled-BT auto-rescue) and **versatile** (**YouTube, X, Bilibili, Douyin, Facebook, Instagram, Xiaohongshu, Xinpianchang, WeChat Channels**, **Baidu / Aliyun / Quark / UC Drives**, **torrents & magnets**, **Hugging Face model repos**, **Feishu Docs batch media**, and **web audio/video sniffing** — all in one app).
+Manage multi-connection downloads, videos, cloud storage and browser downloads in one app. Advanced settings let you choose a proxy and add custom video sites.
 
-[Download for Mac](https://github.com/chenmozhe008/shandian-download/releases/latest) · [Quick Install](#quick-install) · [简体中文](README.md)
+[Install IDM](#quick-install) · [Releases](https://github.com/git-qiaozq/IDM/releases) · [Report an issue](https://github.com/git-qiaozq/IDM/issues) · [简体中文](README.md)
 
-[![Release](https://img.shields.io/github/v/release/chenmozhe008/shandian-download?color=E0992F&label=Release)](https://github.com/chenmozhe008/shandian-download/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Chrome & Edge](https://img.shields.io/badge/Extension-Chrome%20%7C%20Edge-4285F4)
 
 <br>
 
-<img src="docs/images/screenshot-downloading.png" alt="Shandian Download Manager: active queue and live speed curve" width="880">
+<img src="docs/images/screenshot-downloading.png" alt="IDM: active queue and live speed curve" width="880">
+
+<sub>Some screenshots and demos show the previous name.</sub>
 
 </div>
 
@@ -25,80 +26,71 @@ Built to be **fast** (multi-connection HTTP, mirror racing, stalled-BT auto-resc
 
 ## Features
 
-- **Downloads almost everything — including the hard ones**: Alongside magnet links, `.torrent` files, ed2k, and HTTP direct links, Shandian handles **YouTube, X, Bilibili, Douyin, Facebook, Instagram, Xiaohongshu (watermark-free), Xinpianchang, WeChat Channels**, **Baidu / Aliyun / Quark / UC Drives**, **Hugging Face model repository batch downloads**, **Feishu & Qingque Docs original media**, and **sound-effect / hidden web audio & video sniffing** — all managed in one app.
+- **Downloads almost everything — including the hard ones**: Alongside magnet links, `.torrent` files, ed2k, and HTTP direct links, IDM handles **YouTube, X, Bilibili, Douyin, Facebook, Instagram, Xiaohongshu (watermark-free), Xinpianchang, WeChat Channels**, **Baidu / Aliyun / Quark / UC Drives**, **Hugging Face model repository batch downloads**, **Feishu & Qingque Docs original media**, and **sound-effect / hidden web audio & video sniffing** — all managed in one app.
 - **Fast by default, even on stalled torrents**: Multi-connection HTTP chunking, 4-way concurrent video fragments, automatic mirror racing for **GitHub & Hugging Face** with failover resume, fresh BitTorrent trackers with a fixed port, and automatic route switching to local Thunder or PikPak cloud offline when a torrent stalls at 0%.
 - **4K video with clean bilingual ASS subtitles**: Automatically saves video and subtitles into a dedicated folder. AI mode re-segments fragmented YouTube captions, keeps terminology consistent across the video, and writes a single styled bilingual `.ass` file ready to play without track conflicts.
-- **One-click browser extension**: Click once in Chrome or Edge to send videos, cloud drive files, Feishu/Qingque attachments, sniffed web audio (with waveform preview), or bulk page links straight to Shandian.
+- **One-click browser extension**: Click once in Chrome or Edge to send videos, cloud drive files, Feishu/Qingque attachments, sniffed web audio (with waveform preview), or bulk page links straight to IDM.
 - The **native Mac app** uses SwiftUI and automatically sorts downloads into movies, videos, cloud drive files, and other files. You can schedule downloads, manage collections, and watch videos while they download. Release builds support one-click updates.
 
 ---
 
 ## Quick Install
 
-### 1. Download the latest release (recommended)
+### macOS 14 or later
 
-Shandian requires macOS 14 or later. Open the [latest Mac release](https://github.com/chenmozhe008/shandian-download/releases/latest) and look under Assets. Choose the ZIP ending in `AppleSilicon.zip` for an M-series Mac or `Intel.zip` for an Intel Mac. Check Apple menu → About This Mac if you’re unsure which chip you have. Unzip the file, drag Shandian into Applications, and open it.
+Until the [IDM releases page](https://github.com/git-qiaozq/IDM/releases) has a published build, run the following command from the project root to build `dist/IDM.app`.
+
+```bash
+./script/build_app.sh package
+```
+
+Save your tasks and quit the previous app before upgrading. IDM copies the previous download library and imports your preferences on first launch. Reload the full browser extension once. See the [maintenance guide in Chinese](CUSTOM.md) for backup and recovery instructions.
+
+For published builds, choose the file ending in `AppleSilicon.zip` or `Intel.zip` for your Mac. Unzip it and move IDM to Applications.
 
 If macOS cannot verify the developer on first launch, confirm you downloaded the app from this project’s release page. Then open System Settings → Privacy & Security and choose Open Anyway. [Apple's instructions](https://support.apple.com/en-us/102445)
 
-You can start using Shandian as soon as it’s installed, including high-quality video from sites such as YouTube. Shandian fetches FFmpeg and Deno for you when needed (see [video merging and parsing components](#mac-video-merging-and-parsing-components-ffmpeg--deno)).
-
-### 2. Ask an agent to install it
-
-An agent with local terminal or desktop access can handle the installation and tell you when to confirm a system prompt. A chat-only assistant can provide the correct download link and steps.
-
-> Install the latest stable version of Shandian Download Manager from its GitHub project page, https://github.com/chenmozhe008/shandian-download. Check the macOS version and chip on this Mac, then choose the matching package from the release page. Tell me what to click if the system needs my confirmation. Verify that the app opens and show me how to install its Chrome or Edge extension if I need it.
+You can start using IDM as soon as it’s installed, including high-quality video from sites such as YouTube. IDM fetches FFmpeg and Deno for you when needed (see [video merging and parsing components](#mac-video-merging-and-parsing-components-ffmpeg--deno)).
 
 ### Mac video merging and parsing components (FFmpeg / Deno)
 
-Shandian uses FFmpeg to combine separate picture and sound tracks into one video file, and Deno as the JS runtime needed to parse sites such as YouTube. **You do not need to install either one yourself.** Shandian detects and fetches them automatically when a video download starts, and you can check their status under Settings → Downloads.
+IDM uses FFmpeg to combine separate picture and sound tracks into one video file, and Deno as the JS runtime needed to parse sites such as YouTube. **You do not need to install either one yourself.** IDM detects and fetches them automatically when a video download starts, and you can check their status under Settings → Downloads.
 
 A download reports that FFmpeg is missing, or that the YouTube parsing component is missing, only when that automatic fetch fails. Work through these steps in order:
 
 1. **Use the in-app button first.** Open Settings → Downloads and choose Fetch components. If this fails, check Settings → Advanced → Proxy and retry.
-2. **Ask an agent if it still fails.** With a local agent such as Codex or Claude Code, send it this request. “Shandian says FFmpeg is missing on my Mac. Check whether it’s installed. If it needs installing, tell me first. Once I confirm, install it and verify that it works.”
-3. **Install it yourself with Homebrew.** Press ⌘ + Space, search for Terminal, and open it. Type `brew install ffmpeg` and press Return. Shandian picks up FFmpeg from `/opt/homebrew/bin` and `/usr/local/bin` automatically. If Terminal can’t find `brew`, on macOS 15 or later you can install the `.pkg` from the [official Homebrew release page](https://github.com/Homebrew/brew/releases/latest). Then reopen Terminal and run the command again. On macOS 14, ask your agent to help choose a compatible FFmpeg build.
+2. **Ask an agent if it still fails.** With a local agent such as Codex or Claude Code, send it this request. “IDM says FFmpeg is missing on my Mac. Check whether it’s installed. If it needs installing, tell me first. Once I confirm, install it and verify that it works.”
+3. **Install it yourself with Homebrew.** Press ⌘ + Space, search for Terminal, and open it. Type `brew install ffmpeg` and press Return. IDM picks up FFmpeg from `/opt/homebrew/bin` and `/usr/local/bin` automatically. If Terminal can’t find `brew`, on macOS 15 or later you can install the `.pkg` from the [official Homebrew release page](https://github.com/Homebrew/brew/releases/latest). Then reopen Terminal and run the command again. On macOS 14, ask your agent to help choose a compatible FFmpeg build.
 
 Retry the download once a component is in place.
 
 <details>
 <summary>What happens if FFmpeg cannot be installed</summary>
 
-Shandian does not fail. It falls back to single-file streams that already contain picture and sound, and the download completes normally. Expect these differences:
+IDM does not fail. It falls back to single-file streams that already contain picture and sound, and the download completes normally. Expect these differences:
 
 - **Resolution is capped.** Sites such as YouTube and Bilibili offer 1080p and above only as separate picture and sound streams, which need FFmpeg to merge. Single-file streams usually top out at 720p, so choosing 1080p or higher without FFmpeg generally still yields 720p, with no error to warn you.
 - **Audio is not transcoded.** Audio-only downloads are no longer converted to m4a, so you may get webm or opus, which some players cannot open.
 - **Subtitles are not embedded.** They are saved as sidecar files instead of being muxed into the video.
-- **Covers may be missing.** When a site cover is unavailable, Shandian cannot capture a frame from the video itself.
+- **Covers may be missing.** When a site cover is unavailable, IDM cannot capture a frame from the video itself.
 
 Installing FFmpeg is therefore worthwhile, especially if you download high-quality video often.
 
 </details>
 
-<details>
-<summary>Other Mac installation methods (Homebrew and terminal script)</summary>
-
-If you already have Homebrew, run `brew install --cask chenmozhe008/shandian/shandian`.
-
-You can also use the project's [Mac installation script](script/install.sh). It selects the stable package for your chip and verifies the file before installing it.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/chenmozhe008/shandian-download/master/script/install.sh | bash
-```
-
-</details>
+Once an IDM release is available, the [Mac installer](script/install.sh) can download the appropriate package from this repository.
 
 ### Chrome / Edge Extension
 
 Install the browser extension when you want to download videos, cloud-drive files, or document media from a web page.
 
-- **Full version (recommended — unlocks video, cloud drives, docs & sniffing)**: Open the **Browser Extension** guide inside Shandian, click **Install manually**, enable **Developer mode** in your browser, and drag the `BrowserExtension` folder onto the extensions page. Updates automatically with the app.
-- **Store version (one-click install for direct links & torrents)**: [Chrome Web Store](https://chromewebstore.google.com/detail/achpnnoffkoeomkmofbcjpnmifaeanjg) · [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/onnpjcddpnfmaahjjdcibcofebfgopei)
+- **Full version (recommended — unlocks video, cloud drives, docs & sniffing)**: Open the **Browser Extension** guide inside IDM, click **Install manually**, enable **Developer mode** in your browser, and drag the `BrowserExtension` folder onto the extensions page. Updates automatically with the app.
+- **Store version**. IDM has no store listing yet. Existing store extensions can still send direct links and torrents.
 
 | Capability | Full (Recommended) | Store |
 | --- | :---: | :---: |
 | Right-click send & auto-takeover for web downloads (5 MB+) | ✓ | ✓ |
-| Clicked `.torrent` files sent straight to Shandian | ✓ | ✓ |
+| Clicked `.torrent` files sent straight to IDM | ✓ | ✓ |
 | Magnet & ed2k link takeover | ✓ | — |
 | Video page Download button (custom video sites, YouTube, Douyin, Xiaohongshu, Xinpianchang, WeChat Channels, Facebook, Instagram, VJshi, Pixabay) | ✓ | — |
 | Aliyun / Quark / UC Drive toolbar download button | ✓ | — |
@@ -113,7 +105,7 @@ Install the browser extension when you want to download videos, cloud-drive file
 
 ### 1. Video Downloads & Bilingual Subtitles
 
-When subtitles are enabled, Shandian creates a dedicated folder for each video. With **AI translation (Bilingual)** selected, it re-segments fragmented YouTube captions into full sentences, extracts a consistent terminology glossary, and writes a single cleanly styled bilingual **`.ass`** file (Chinese primary line on top, smaller original text below) so players like IINA, VLC, and Infuse display it cleanly out of the box without track conflicts.
+When subtitles are enabled, IDM creates a dedicated folder for each video. With **AI translation (Bilingual)** selected, it re-segments fragmented YouTube captions into full sentences, extracts a consistent terminology glossary, and writes a single cleanly styled bilingual **`.ass`** file (Chinese primary line on top, smaller original text below) so players like IINA, VLC, and Infuse display it cleanly out of the box without track conflicts.
 
 <div align="center">
 <img src="docs/images/subtitle-translation-comparison-nasa-en.png" alt="Before and after subtitle processing at 00:09.50: fragmented auto-captions vs clean bilingual ASS" width="880">
@@ -126,7 +118,7 @@ When subtitles are enabled, Shandian creates a dedicated folder for each video. 
 
 ### 2. Automatic Route Switching for Stalled Torrents
 
-When a magnet or BitTorrent task has no active peers and stalls at 0%, Shandian hands it off to a local Thunder client or PikPak cloud offline download, pulls the completed files back to your save folder, and cleans up temporary cloud copies automatically.
+When a magnet or BitTorrent task has no active peers and stalls at 0%, IDM hands it off to a local Thunder client or PikPak cloud offline download, pulls the completed files back to your save folder, and cleans up temporary cloud copies automatically.
 
 <div align="center">
 <img src="docs/images/demo-rescue.gif" alt="Stalled torrent handed to cloud offline download and pulled back locally" width="760">
@@ -147,15 +139,15 @@ When a magnet or BitTorrent task has no active peers and stalls at 0%, Shandian 
 Completed tasks are organized into Movies, Videos, Cloud Drive, and Other Files, with **stream-while-downloading**, multi-select batch actions, folder drawers, and live download speeds in the menu bar.
 
 <div align="center">
-<img src="docs/images/screenshot-library.png" alt="Shandian: auto-sorted movie library" width="880">
+<img src="docs/images/screenshot-library.png" alt="IDM: auto-sorted movie library" width="880">
 </div>
 
 ### 5. Batch Downloads from a Cloud Drive
 
-In this Quark Drive example, select two files and click **Download with Shandian** in the toolbar to send both to the queue. Personal drives on Aliyun and UC offer the same entry point with the full Chrome / Edge extension.
+In this Quark Drive example, select two files and click **Download with IDM** in the toolbar to send both to the queue. Personal drives on Aliyun and UC offer the same entry point with the full Chrome / Edge extension.
 
 <div align="center">
-<img src="docs/images/workflow-cloud-drive-en.gif" alt="Example workflow showing two files selected in Quark Drive and sent to the Shandian download queue" width="760">
+<img src="docs/images/workflow-cloud-drive-en.gif" alt="Example workflow showing two files selected in Quark Drive and sent to the IDM download queue" width="760">
 
 <sub>Cloud drive batch-download demonstration with sample files</sub>
 </div>
@@ -177,7 +169,7 @@ In this Quark Drive example, select two files and click **Download with Shandian
 | Source | How to Add |
 | --- | --- |
 | Baidu Netdisk shares | Paste share link + access code; authorize official [bdpan](https://github.com/baidu-netdisk/bdpan-storage) once, then save locally with auto cloud cleanup |
-| Aliyun Drive, Quark Drive, UC Drive | Select files in the web drive and click the **Download with Shandian** toolbar button injected by the full extension |
+| Aliyun Drive, Quark Drive, UC Drive | Select files in the web drive and click the **Download with IDM** toolbar button injected by the full extension |
 | Other direct cloud links | Paste direct links directly or send via [LinkSwift](https://github.com/hmjz100/LinkSwift) |
 
 [Watch the cloud drive batch-download demo](#5-batch-downloads-from-a-cloud-drive)
@@ -212,9 +204,9 @@ In this Quark Drive example, select two files and click **Download with Shandian
 ## FAQ
 
 - **macOS "Unidentified developer" warning**: Confirm you downloaded the app from this project’s release page, then allow it once in **System Settings → Privacy & Security → Open Anyway**.
-- **Shandian cannot find FFmpeg or merge video and audio on Mac**. Shandian fetches components automatically; if that fails, see [video merging and parsing components](#mac-video-merging-and-parsing-components-ffmpeg--deno).
+- **IDM cannot find FFmpeg or merge video and audio on Mac**. IDM fetches components automatically; if that fails, see [video merging and parsing components](#mac-video-merging-and-parsing-components-ffmpeg--deno).
 - **If overseas sites or updates are unreachable**, choose a custom HTTP proxy under Settings → Advanced → Proxy and test the connection.
-- **Cannot control local Thunder**: Enable Shandian under **System Settings → Privacy & Security → Accessibility** (toggle off and on if already enabled).
+- **Cannot control local Thunder**: Enable IDM under **System Settings → Privacy & Security → Accessibility** (toggle off and on if already enabled).
 - **Change default save folders**: Configure separate folders for torrents, video sites, and other files under **Settings → General**.
 
 ---
@@ -223,7 +215,9 @@ In this Quark Drive example, select two files and click **Download with Shandian
 
 ### Built-in Local MCP (Optional)
 
-Shandian ships a local-only MCP server so AI tools can add downloads, inspect progress, pause, and resume — **without ever deleting tasks or local files**. Copy the ready-made config from **Settings → AI Tools**:
+Use the server name `idm`. Update existing configurations to point to `/Applications/IDM.app/Contents/MacOS/idm-mcp`.
+
+IDM ships a local-only MCP server so AI tools can add downloads, inspect progress, pause, and resume — **without ever deleting tasks or local files**. Copy the ready-made config from **Settings → AI Tools**:
 
 | AI Tool | Setup |
 | --- | --- |
@@ -234,16 +228,17 @@ Shandian ships a local-only MCP server so AI tools can add downloads, inspect pr
 ### Building from Source
 
 ```bash
-swift build -c release          # Build SwiftUI app
-./script/build_engine.sh        # Build patched Gopeed v1.9.3 engine (requires Go)
-./script/build_app.sh package   # Package dist/闪电全能下载.app
+./script/test_custom.sh
+./script/build_app.sh package   # Package dist/IDM.app
 ```
 
-The patched engine diff lives in `engine/shandian-gopeed-v1.9.3.patch` (skip re-verification on relaunch, global speed limit, stream-while-downloading, HTTP backoff/retry). Adjust local paths in the build scripts for your machine.
+The patched engine diff lives in `engine/shandian-gopeed-v1.9.3.patch` (skip re-verification on relaunch, global speed limit, stream-while-downloading, HTTP backoff/retry). The build script prepares the Go toolchain and engine as needed.
 
 ---
 
 ## Credits & License
+
+IDM is maintained by [@git-qiaozq](https://github.com/git-qiaozq) and is based on [Shandian Download Manager by @chenmozhe008](https://github.com/chenmozhe008/shandian-download) under GPL-3.0.
 
 - **Credits**: [Gopeed](https://github.com/GopeedLab/gopeed) (download engine) · [yt-dlp](https://github.com/yt-dlp/yt-dlp) (video extraction) · [FFmpeg](https://ffmpeg.org) (muxing)
 - **Notice**: Download only content you have the right to access, and follow each site's terms of service and applicable laws. Availability, quality, subtitle tracks, and speeds depend on the target service and your network. When using an online AI subtitle provider, subtitle text is sent to the provider you configure. Screenshots and demos use sample data.

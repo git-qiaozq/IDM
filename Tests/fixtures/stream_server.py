@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 import os
 
-ROOT = Path(os.environ['SHANDIAN_TEST_STREAM_DIR']).resolve()
+ROOT = Path(os.environ['IDM_TEST_STREAM_DIR']).resolve()
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
