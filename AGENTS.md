@@ -2,6 +2,33 @@
 
 用户日常使用安装后的开发版。用户要求安装此项目开发版时，在确认构建和相关测试后，使用 `./script/build_app.sh --install-dev`；它会保留旧安装版并自动刷新已有 Dock 图标。应用正在运行时先保存并退出，不强制关闭。不要把正式版或项目中的临时构建误当作已安装开发版。
 
+## 定制版与官方更新同步
+
+官方仓库 `upstream` 指向 `chenmozhe008/shandian-download`，用户的 fork `origin` 指向 `git-qiaozq/IDM`。`master` 只快进到 `upstream/master`。日常开发、提交和安装使用 `custom`，保留双方提交历史。只向 `origin` 推送，不强推。
+
+### 先比较，再合并
+
+1. 在仓库根目录用 `git status -sb`、`git remote -v` 核对分支、工作区和远端。保留未提交的工作，在干净的 `custom` 分支执行合并。
+2. 运行 `./script/sync_upstream.py` 获取官方最新提交并预览。用 `git diff custom...upstream/master` 看官方新增改动，用 `git diff upstream/master...custom` 看本地定制改动。
+3. 检查官方是否已支持独立代理。核对关闭系统代理时的 X 和 YouTube 视频解析、下载、字幕预检、封面和媒体直链，以及其他网站和磁力任务的分流。保留官方尚未覆盖的功能。确认官方实现等效后再迁移本地设置、移除重复实现并回归测试。
+
+### 按用户要求选择操作
+
+| 目标 | 命令 |
+| --- | --- |
+| 合并到本地并测试 | `./script/sync_upstream.py --merge` |
+| 合并并同步两个分支到 fork | `./script/sync_upstream.py --merge --push` |
+| 合并、安装开发版并同步到 fork | `./script/sync_upstream.py --merge --push --install '本次中文更新说明' 'English release note'` |
+| 只推送已提交的定制改动 | `git push origin custom` |
+
+带 `--install` 时，先核对本机和最近正式版，按下节要求替换两段说明。如只需本地安装，去掉 `--push`。脚本会递增版本、更新双语日志、测试、提交并调用 `./script/build_app.sh --install-dev`，无需重复递增或安装。仅同步源码不升级本机应用。定制版只提示官方更新，避免用官方安装包覆盖定制版。
+
+### 冲突与验证
+
+- 脚本只自动处理能安全合并的版本号和日志差异。发生冲突先看 `git status`，逐处核对并保留定制能力。解决后用 `git add` 暂存相关文件，运行 `git diff --cached --check` 和 `./script/test_custom.sh`，通过后用中文完成合并提交，再继续未完成的步骤。需要撤销本次未提交的合并时用 `git merge --abort`。
+- 改动同步脚本后用 `python3 Tests/sync_upstream_test.py` 演练。若命令行工具缺少 XCTest，说明实际运行的测试范围。
+- 安装后核对 `/Applications/闪电全能下载.app` 的版本、开发版标记、签名和「设置 → 下载 → 代理」。推送后核对 `origin/master` 与官方主线、`origin/custom` 与本地定制分支是否分别一致。详见 [CUSTOM.md](CUSTOM.md)。
+
 ## 版本与更新记录
 
 - 安装开发版前，核对本机已安装版本和最近正式版，递增 `script/build_app.sh` 的 `APP_VERSION`。在 `CHANGELOG.md` 首节写 `## x.y.z · YYYY-MM-DD（开发版）`，只记录相对上一次安装新增或修复的内容。需要在英文界面显示时，同步 `CHANGELOG.en.md`。

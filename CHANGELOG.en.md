@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.93 · 2026-12-12（开发版）
+
+- The section in Download settings is now called “Proxy”. Its description lists the supported sites.
+
 ## 0.22.92 · 2026-12-12（开发版）
 
 - Set and test a separate proxy for X and YouTube videos, subtitles and thumbnails even when the system proxy is off.

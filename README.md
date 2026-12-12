@@ -5,7 +5,7 @@
 
 # 闪电全能下载 · Shandian Download Manager
 
-[Mac 定制版 · 视频代理设置与官方更新合并说明](CUSTOM.md)
+[Mac 定制版 · 代理设置与官方更新合并说明](CUSTOM.md)
 
 **免费开源、无广告的跨平台下载工具（macOS & Windows）**
 

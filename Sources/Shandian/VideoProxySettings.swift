@@ -10,7 +10,7 @@ struct VideoProxySettings: View {
     private var proxy: VideoProxy? { VideoProxy.parse(draft ?? address) }
 
     var body: some View {
-        Section("X 和 YouTube 代理") {
+        Section("代理") {
             Picker("连接方式", selection: $mode) {
                 Text("跟随系统").tag(VideoProxy.Mode.system)
                 Text("自定义 HTTP 代理").tag(VideoProxy.Mode.custom)
@@ -48,7 +48,7 @@ struct VideoProxySettings: View {
                         status("YouTube", ok: result.youtube)
                     }
                 } else {
-                    Text("仅用于这两个网站的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。")
+                    Text("仅用于 X 和 YouTube 的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if mode == .direct {

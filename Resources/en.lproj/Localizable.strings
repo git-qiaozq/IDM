@@ -619,7 +619,7 @@
 "1. 打开并登录腾讯元宝。\n2. 点击浏览器工具栏里的「闪电全能下载」扩展，选择「下载视频号」。\n3. 粘贴分享链接，点击「解析并下载视频号」。\n\n点击下方按钮会复制链接并打开元宝。链接只在你点击解析后交给腾讯元宝。" = "1. Open Tencent Yuanbao and sign in.\n2. Click the Shandian extension in your browser toolbar and choose the WeChat Channels download.\n3. Paste the share link and click the button to detect and download.\n\nThe button below copies the link and opens Yuanbao. The link goes to Tencent Yuanbao only after you start detection.";
 "复制链接并打开元宝" = "Copy Link and Open Yuanbao";
 "语言" = "Language";
-"X 和 YouTube 代理" = "Proxy for X and YouTube";
+"代理" = "Proxy";
 "连接方式" = "Connection";
 "自定义 HTTP 代理" = "Custom HTTP proxy";
 "不使用显式代理" = "No explicit proxy";
@@ -628,7 +628,7 @@
 "测试连接" = "Test connection";
 "请输入主机名或 IP 和端口，例如 127.0.0.1:7890。端口范围为 1 到 65535。" = "Enter a host and port, such as 127.0.0.1:7890. Use a port from 1 to 65535.";
 "保存后对新请求生效，正在下载的任务保持原连接。" = "Saving applies to new requests. Active downloads keep their connection.";
-"仅用于这两个网站的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。" = "Applies to videos, subtitles and thumbnails on these two sites. You can use the Clash mixed port with the system proxy off.";
+"仅用于 X 和 YouTube 的视频、字幕和封面。可填写 Clash 的混合端口，无需开启系统代理。" = "Applies only to videos, subtitles and thumbnails on X and YouTube. You can use the Clash mixed port with the system proxy off.";
 "下载器不指定代理服务器。已开启的 TUN 仍会按系统路由接管连接。" = "The downloader uses no explicit proxy. A running TUN can still route these connections.";
 "连接成功" = "Connected";
 "连接失败" = "Connection failed";
