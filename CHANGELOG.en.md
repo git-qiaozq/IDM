@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.103 · 2026-12-13（开发版）
+
+- The floating download icon now appears when you hover over portrait videos on X and other sites.
+
 ## 0.22.102 · 2026-12-13（开发版）
 
 - The main window starts smaller and still remembers your preferred size.

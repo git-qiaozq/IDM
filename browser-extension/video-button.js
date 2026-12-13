@@ -26,8 +26,12 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   if (isBilibiliLiveHome) return false;
   const isStockSite = !customPage && /(^|\.)(vjshi|pixabay)\.com$/.test(hostName);
   const isPixabay = !customPage && /(^|\.)pixabay\.com$/.test(hostName);
-  // 信息流里的小预览不出按钮（素材站卡片尺寸较小，允许 ≥ 180×100）
-  const MIN_WIDTH = isStockSite ? 180 : 400, MIN_HEIGHT = isStockSite ? 100 : 225;
+  // 按长短边过滤信息流小预览，横竖屏共用门槛。素材站仍按卡片宽高判断。
+  function isLargeEnough({ width, height }) {
+    if (isStockSite) return width >= 180 && height >= 100;
+    return Math.max(width, height) >= 400 && Math.min(width, height) >= 225;
+  }
+
   const host = document.createElement("div");
   host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; display: none; transform: translateX(-100%);";
   const root = host.attachShadow({ mode: "closed" });
@@ -121,7 +125,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     for (const v of document.querySelectorAll("video")) {
       const r = v.getBoundingClientRect();
       if (isHeroBackgroundVideo(v, r)) continue;
-      if (r.width >= MIN_WIDTH && r.height >= MIN_HEIGHT && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
+      if (isLargeEnough(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
     }
     return null;
   }
@@ -156,7 +160,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         top = Math.max(top, bar.bottom + 12);
       }
     }
-    if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
+    if (!isLargeEnough(r) || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
     const left = useLeft ? anchorX : anchorX - size;
