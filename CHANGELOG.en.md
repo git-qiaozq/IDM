@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.110 · 2026-12-13（开发版）
+
+- Pause and resume Baidu Netdisk, Quark Drive, and Aliyun Drive downloads individually or with Pause All and Resume All.
+- Recoverable Baidu Netdisk downloads stay paused when you reopen IDM. When you resume, IDM checks completed files. Incomplete files may restart from the beginning.
+
 ## 0.22.109 · 2026-12-13（开发版）
 
 - Clarified how to pause and resume video downloads. Hover over a video and click the button on the right to pause or resume it. Pause All and Resume All at the top of the window also work for videos.

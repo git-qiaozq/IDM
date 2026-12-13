@@ -480,20 +480,9 @@ final class VideoSiteRunner: @unchecked Sendable {
         var cancelled = false
         var stoppingToSave = false
 
-        /// yt-dlp 可能把实际传输交给子进程。只向本任务独占的进程组发信号。
-        func signalGroup(_ signal: Int32) -> Bool {
-            guard let process, process.isRunning else { return false }
-            let pid = process.processIdentifier
-            guard pid > 1, getpgid(pid) == pid, pid != getpgrp() else { return false }
-            return kill(-pid, signal) == 0
-        }
-
         func cancel() {
             cancelled = true
-            guard let process, process.isRunning else { return }
-            if !signalGroup(SIGTERM) { process.terminate() }
-            // 暂停中的进程要先唤醒才能处理退出信号。
-            if paused { _ = signalGroup(SIGCONT) }
+            process?.terminateDownload(paused: paused)
         }
     }
 
@@ -1232,7 +1221,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             guard let transfer = transfers[id] else { return .missing }
             guard !transfer.cancelled, !transfer.stoppingToSave else { return .failed }
             guard transfer.paused != paused else { return .applied }
-            if transfer.process != nil, !transfer.signalGroup(paused ? SIGSTOP : SIGCONT) { return .failed }
+            if let process = transfer.process, !process.setDownloadPaused(paused) { return .failed }
             transfer.paused = paused
             if !paused {
                 transfer.state?.resetSpeed()

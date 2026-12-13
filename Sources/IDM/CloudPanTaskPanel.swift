@@ -156,16 +156,7 @@ private final class CloudPanTaskModel: ObservableObject {
                         targetDir = baseDir.appendingPathComponent(rel, isDirectory: true)
                         try? FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
                     }
-                    self.store.start(
-                        link: file.downloadURL,
-                        headers: file.headers,
-                        name: file.name,
-                        dir: targetDir,
-                        title: file.name,
-                        originLink: self.preview.shareURL.absoluteString,
-                        showWindow: true,
-                        forceNew: true
-                    )
+                    self.store.startCloudPanFile(file, provider: result.provider, directory: targetDir)
                 }
                 if result.files.count == 1 {
                     self.store.notice = String(format: L("已开始下载「%@」"), result.files[0].name)

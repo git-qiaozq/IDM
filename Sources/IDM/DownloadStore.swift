@@ -65,6 +65,7 @@ struct Item: Identifiable, Equatable {
     var canPause: Bool {
         switch source {
         case .engine: true
+        case .baidu: status == .running || status == .paused
         case .video:
             (status == .running || status == .paused) && !isLive
                 && videoStage?.isPostProcessing != true && !LinkKind.isWeChatChannelShare(linkKey)
@@ -423,6 +424,10 @@ final class DownloadStore: ObservableObject {
         }
     }
     private var engineItems: [Item] = []
+    // 网盘直链可能使用公共 CDN。只记内核编号和网盘类型，不保存分享口令或授权请求头。
+    private var cloudPanProviders = UserDefaults.standard.dictionary(forKey: "cloudPanProviders") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(cloudPanProviders, forKey: "cloudPanProviders") }
+    }
     private var lastStatus: [String: Item.Status] = [:]
     private var engineSeeded = false   // 启动后第一次拿到内核任务列表之前，已完成的都是老任务，不发通知
     private var engineSettled = false  // 内核已启动且设置已写入（新磁力要带上 tracker）；之前收到的链接先排队
@@ -1075,7 +1080,7 @@ final class DownloadStore: ObservableObject {
         if engineState == .running, let tasks = try? await host.client.tasks() {
             firstLoad = !engineSeeded
             engineItems = tasks.map { t in
-                var it = Self.item(from: t)
+                var it = Self.item(from: t, provider: cloudPanProviders[t.id].flatMap(CloudPanProvider.init(rawValue:)))
                 if let moved = relocated[t.id] {
                     it.file = URL(fileURLWithPath: moved.file)
                     it.location = URL(fileURLWithPath: moved.folder ?? moved.file)
@@ -1089,6 +1094,9 @@ final class DownloadStore: ObservableObject {
             }
             // 已经不在内核里的任务，别再留着链接
             let alive = Set(tasks.map(\.id))
+            if cloudPanProviders.keys.contains(where: { !alive.contains($0) }) {
+                cloudPanProviders = cloudPanProviders.filter { alive.contains($0.key) }
+            }
             if relocated.contains(where: { !alive.contains($0.key) }) {
                 relocated = relocated.filter { alive.contains($0.key) }; saveRelocated()
             }
@@ -1619,6 +1627,26 @@ final class DownloadStore: ObservableObject {
         }
     }
 
+    /// 夸克和阿里已经解析出文件。始终交给可暂停的文件内核，避免按后缀再次解析为视频或种子。
+    func startCloudPanFile(_ file: CloudPanResolvedFile, provider: CloudPanProvider, directory: URL) {
+        guard let url = URL(string: file.downloadURL), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else {
+            notice = L("网盘文件下载地址无效")
+            return
+        }
+        presentActiveWindow()
+        Task {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let id = try await host.client.create(url: file.downloadURL, directory: directory.path,
+                                                      headers: file.headers, name: file.name)
+                cloudPanProviders[id] = provider.rawValue
+                selectedID = id
+                await poll()
+            } catch { notice = String(localized: "添加失败：\(error.localizedDescription)") }
+        }
+    }
+
     private func promptCloudPanPasscode(url: URL, provider: CloudPanProvider, isWrong: Bool) {
         let alert = NSAlert()
         alert.messageText = isWrong
@@ -1967,6 +1995,11 @@ final class DownloadStore: ObservableObject {
     // MARK: 操作
 
     func togglePause(_ item: Item) {
+        if case .baidu(let id) = item.source {
+            if Self.isFailedStatus(item.status) { baiduDownloads.retry(id) }
+            else if item.canPause { baiduDownloads.setPaused(item.status != .paused, for: id) }
+            return
+        }
         if case .video(let id) = item.source {
             if Self.isFailedStatus(item.status) { retry(item) }
             else if item.canPause { setVideosPaused(item.status != .paused, ids: [id]) }
@@ -2019,6 +2052,7 @@ final class DownloadStore: ObservableObject {
         for item in items where item.supportsPauseAll && (item.status == .paused) == resume {
             switch item.source {
             case .video(let id): videos.insert(id)
+            case .baidu(let id): baiduDownloads.setPaused(!resume, for: id)
             case .archive(let id):
                 if resume { archives.resume(id) } else { archives.pause(id) }
             default: break
@@ -3409,7 +3443,7 @@ final class DownloadStore: ObservableObject {
 
     // MARK: 映射
 
-    private static func item(from t: EngineTask) -> Item {
+    static func item(from t: EngineTask, provider: CloudPanProvider? = nil) -> Item {
         let rawURL = t.meta.req.url
         let url = GitHubMirror.original(rawURL)
         let dir = URL(fileURLWithPath: t.meta.opts?.path ?? Folders.downloads.path)
@@ -3432,7 +3466,7 @@ final class DownloadStore: ObservableObject {
 
         let lower = url.lowercased()
         let host = URL(string: url)?.host?.lowercased() ?? ""
-        let pan = lower.hasPrefix("http") ? panHosts.first { host.contains($0.0) }?.1 : nil
+        let pan = provider?.displayName ?? (lower.hasPrefix("http") ? panHosts.first { host.contains($0.0) }?.1 : nil)
         let origin: String = host.hasSuffix("mypikpak.com") || host.contains("pikpak") ? "PikPak 云盘"
             : lower.hasPrefix("magnet:") ? "磁力" : lower.hasPrefix("data:") ? "种子文件"
             : lower.hasPrefix("ed2k:") ? "ed2k" : pan ?? host

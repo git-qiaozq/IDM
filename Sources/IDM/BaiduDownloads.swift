@@ -105,6 +105,7 @@ final class BaiduDownloads {
         var knownTotalBytes: Int64?
         var selectedFSIDs: [String]?
         var cleanup: Cleanup?
+        var paused: Bool?
     }
 
     private enum Cleanup: String, Codable {
@@ -341,6 +342,8 @@ final class BaiduDownloads {
     private var records: [Record]
     private var runs: [UUID: Task<Void, Never>] = [:]
     private var processes: [UUID: Process] = [:]
+    private var pauseWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var recovering: [UUID: (verified: Int64, scratch: URL)] = [:]
     private var progress: [UUID: Progress] = [:]
     private var listingProcesses: [UUID: Process] = [:]
     private var listings: [UUID: ShareListing] = [:]
@@ -354,6 +357,17 @@ final class BaiduDownloads {
         for index in records.indices where records[index].cleanup == .pending {
             records[index].cleanup = .failed
         }
+        // 旧版正常退出时只保存了转存信息。能核对云端文件的未完成任务保持暂停，不擅自重新下载。
+        var restored = false
+        for index in records.indices {
+            let record = records[index]
+            guard record.file == nil, record.failure == nil, record.paused != true,
+                  record.transferID != nil, record.expectedFiles?.isEmpty == false else { continue }
+            records[index].paused = true
+            records[index].bytes = Self.stagedBytes(stage(record))
+            restored = true
+        }
+        if restored { publish() }
     }
 
     var items: [Item] {
@@ -368,6 +382,7 @@ final class BaiduDownloads {
             }
             let status: Item.Status
             if record.file != nil { status = .done }
+            else if record.paused == true { status = .paused }
             else if runs[record.id] != nil { status = .running }
             else {
                 let message = record.failureMessage ?? (record.failure ?? .downloadFailed).message
@@ -379,7 +394,8 @@ final class BaiduDownloads {
                 ? (listing?.totalBytes ?? record.knownTotalBytes ?? expected?.values.reduce(0, +) ?? 0)
                 : record.bytes
             let staging = stage(record)
-            let revealTarget = record.file ?? (FileManager.default.fileExists(atPath: staging.path) ? staging : record.directory)
+            // 刚创建就暂停时还没有临时目录，移除任务不能把整个保存目录当作下载文件。
+            let revealTarget = record.file ?? (FileManager.default.fileExists(atPath: staging.path) ? staging : nil)
             return Item(id: record.id.uuidString, source: .baidu(record.id), title: title, rawTitle: cleanTitle,
                         origin: "百度网盘", category: .cloud, status: status,
                         downloaded: downloaded, total: total >= downloaded ? total : 0,
@@ -389,9 +405,17 @@ final class BaiduDownloads {
         }
     }
 
+    private func downloadedBytes(_ record: Record) -> Int64 {
+        // 重开应用后，旧的未完成文件仍在原位置。重新下载至临时目录时不能把两份相加。
+        if let recovery = recovering[record.id] {
+            return recovery.verified + Self.stagedBytes(recovery.scratch)
+        }
+        return Self.stagedBytes(stage(record))
+    }
+
     func refreshProgress(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        for record in records where runs[record.id] != nil {
-            let bytes = Self.stagedBytes(stage(record))
+        for record in records where runs[record.id] != nil && record.paused != true {
+            let bytes = downloadedBytes(record)
             guard var sample = progress[record.id], now > sample.time else { continue }
             if bytes > sample.bytes {
                 let elapsed = now - (sample.speed > 0 ? sample.lastWrite : sample.time)
@@ -478,11 +502,49 @@ final class BaiduDownloads {
             onNotice?(L("请完成 bdpan 安装和百度账号授权，再粘贴原分享链接重试。"))
             return
         }
+        if record.paused == true && record.bytes > 0 {
+            onNotice?(L("百度网盘将核对已完成的文件，未完成的文件可能从头下载。"))
+        }
         run(record, share: share, executable: executable)
     }
 
-    func remove(_ id: UUID) {
+    func setPaused(_ paused: Bool, for id: UUID, executable: URL? = BaiduDownloads.executable) {
+        guard let index = records.firstIndex(where: { $0.id == id && $0.file == nil }),
+              (records[index].paused == true) != paused else { return }
+        guard let task = runs[id] else {
+            if !paused { retry(id, executable: executable) }
+            return
+        }
+        guard !task.isCancelled else { return }
+        if let process = processes[id], process.isRunning, !process.setDownloadPaused(paused), process.isRunning {
+            onNotice?(paused ? L("百度网盘暂停失败，请稍后重试") : L("百度网盘继续下载失败，请稍后重试"))
+            return
+        }
+        let bytes = downloadedBytes(records[index])
+        let now = ProcessInfo.processInfo.systemUptime
+        records[index].paused = paused ? true : nil
+        records[index].bytes = bytes
+        progress[id] = Progress(time: now, lastWrite: now, bytes: bytes)
+        if !paused { pauseWaiters.removeValue(forKey: id)?.resume() }
+        publish()
+    }
+
+    /// 每个任务串行执行转存、轮询和逐个文件下载。进程之间暂停时，等用户继续后再执行下一步。
+    private func waitIfPaused(_ id: UUID) async {
+        while !Task.isCancelled && records.contains(where: { $0.id == id && $0.paused == true }) {
+            await withCheckedContinuation { pauseWaiters[id] = $0 }
+        }
+    }
+
+    private func cancelRun(_ id: UUID) {
         runs[id]?.cancel()
+        let paused = records.first { $0.id == id }?.paused == true
+        processes[id]?.terminateDownload(paused: paused)
+        pauseWaiters.removeValue(forKey: id)?.resume()
+    }
+
+    func remove(_ id: UUID) {
+        cancelRun(id)
         if let record = records.first(where: { $0.id == id }), runs[id] == nil {
             try? FileManager.default.removeItem(at: stage(record))
         }
@@ -490,13 +552,11 @@ final class BaiduDownloads {
         progress.removeValue(forKey: id)
         clearListing(id)
         shares.removeValue(forKey: id)
-        if let task = processes[id], task.isRunning { task.terminate() }
         publish()
     }
 
     func shutdown() {
-        for task in runs.values { task.cancel() }
-        for process in processes.values where process.isRunning { process.terminate() }
+        for id in runs.keys { cancelRun(id) }
         for process in listingProcesses.values where process.isRunning { process.terminate() }
     }
 
@@ -505,10 +565,24 @@ final class BaiduDownloads {
     }
 
     private func run(_ record: Record, share: URL?, executable: URL) {
+        guard let index = records.firstIndex(where: { $0.id == record.id }) else { return }
+        records[index].paused = nil
+        records[index].failure = nil
+        records[index].failureMessage = nil
         let staging = stage(record)
+        let now = ProcessInfo.processInfo.systemUptime
+        progress[record.id] = Progress(time: now, lastWrite: now, bytes: record.bytes)
         runs[record.id] = Task {
-            let now = ProcessInfo.processInfo.systemUptime
-            progress[record.id] = Progress(time: now, lastWrite: now, bytes: record.bytes)
+            defer {
+                if Task.isCancelled {
+                    runs.removeValue(forKey: record.id)
+                    if !records.contains(where: { $0.id == record.id }) {
+                        try? FileManager.default.removeItem(at: staging)
+                    }
+                }
+            }
+            await waitIfPaused(record.id)
+            guard !Task.isCancelled else { return }
             if let share, record.selectedFSIDs == nil { fetchListing(for: record.id, share: share, executable: executable) }
             let result: (failure: Failure?, message: String?)
             if let transferID = record.transferID, let expected = record.expectedFiles {
@@ -532,13 +606,9 @@ final class BaiduDownloads {
             } else {
                 result = (.downloadFailed, nil)
             }
+            await waitIfPaused(record.id)
+            guard !Task.isCancelled else { return }
             runs.removeValue(forKey: record.id)
-            if Task.isCancelled {
-                if !records.contains(where: { $0.id == record.id }) {
-                    try? FileManager.default.removeItem(at: staging)
-                }
-                return
-            }
             finish(record, failure: result.failure, failureMessage: result.message, executable: executable)
         }
         publish()
@@ -714,6 +784,7 @@ final class BaiduDownloads {
     }
 
     private func captureOutput(_ executable: URL, _ arguments: [String], id: UUID) async -> (stdout: Data?, stderr: Data?, reason: Process.TerminationReason, status: Int32) {
+        await waitIfPaused(id)
         guard !Task.isCancelled else { return (nil, nil, .exit, -1) }
         let process = Process()
         process.executableURL = executable
@@ -736,6 +807,7 @@ final class BaiduDownloads {
         try? outPipe.fileHandleForReading.close()
         try? errPipe.fileHandleForReading.close()
         processes.removeValue(forKey: id)
+        await waitIfPaused(id)
         return captured
     }
 
@@ -763,16 +835,24 @@ final class BaiduDownloads {
         } catch {
             return (.downloadFailed, nil)
         }
+        var verified: Int64 = 0
         for file in files {
             guard !Task.isCancelled else { return (.downloadFailed, nil) }
             let local = staging.appendingPathComponent(file.name)
-            if await Task.detached(priority: .utility, operation: { Self.matches(local, file) }).value { continue }
+            if await Task.detached(priority: .utility, operation: { Self.matches(local, file) }).value {
+                verified += file.size
+                continue
+            }
             let remote = String(file.path.dropFirst("/apps/bdpan/".count))
             let scratch = staging.appendingPathComponent(".shandian-recovery-\(UUID())", isDirectory: true)
             let candidate = scratch.appendingPathComponent(file.name)
             do {
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                defer { try? FileManager.default.removeItem(at: scratch) }
+                recovering[id] = (verified, scratch)
+                defer {
+                    recovering[id] = nil
+                    try? FileManager.default.removeItem(at: scratch)
+                }
                 guard let result = await invoke(executable, ["download", remote, candidate.path, "--no-check-update", "--json"], id: id)
                 else { return (.downloadFailed, nil) }
                 if let failure = result.failure { return (failure, result.readableError) }
@@ -784,6 +864,7 @@ final class BaiduDownloads {
                 } else {
                     try FileManager.default.moveItem(at: candidate, to: local)
                 }
+                verified += file.size
             } catch {
                 return (.downloadFailed, nil)
             }
@@ -1376,6 +1457,7 @@ final class BaiduDownloads {
             try? FileManager.default.removeItem(at: staging)
             return
         }
+        records[index].paused = nil
         if failure == nil, let output = try? Self.commit(staging: staging, to: record.directory, expectedBytes: expectedBytes) {
             records[index].file = output.file
             records[index].bytes = output.bytes

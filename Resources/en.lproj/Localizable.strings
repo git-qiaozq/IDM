@@ -413,6 +413,10 @@
 "已全部暂停，包括迅雷里的任务" = "All paused, including tasks in Thunder";
 "视频暂停失败，请稍后重试" = "Couldn’t pause the video. Try again in a moment.";
 "视频继续下载失败，请稍后重试" = "Couldn’t resume the video. Try again in a moment.";
+"百度网盘暂停失败，请稍后重试" = "Couldn’t pause the Baidu Netdisk download. Try again in a moment.";
+"网盘文件下载地址无效" = "The cloud drive file’s download link is invalid.";
+"百度网盘继续下载失败，请稍后重试" = "Couldn’t resume the Baidu Netdisk download. Try again in a moment.";
+"百度网盘将核对已完成的文件，未完成的文件可能从头下载。" = "IDM will check completed Baidu Netdisk files. Incomplete files may restart from the beginning.";
 "IDM 的任务已暂停；迅雷没能自动暂停，请到迅雷暂停，或在系统设置里允许「辅助功能」" = "IDM tasks paused. Thunder couldn't be paused automatically; pause it there, or allow Accessibility in System Settings";
 "「%@」没下成，已交回浏览器下载" = "“%@” failed and was handed back to the browser";
 "没找到迅雷。这条任务可以用「收回」改由 IDM 接着下，不用重下" = "Thunder was not found. Use Take Back to continue this task in IDM without starting over";
