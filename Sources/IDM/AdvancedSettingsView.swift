@@ -8,7 +8,7 @@ struct AdvancedSettingsView: View {
                 AdvancedSettingsCard { ProxySettings() }
                 AdvancedSettingsCard { CustomVideoSitesEditor() }
             }
-            .padding(22)
+            .padding(20)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -19,7 +19,7 @@ private struct AdvancedSettingsCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) { content }
-            .padding(18)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
@@ -55,7 +55,7 @@ struct CustomVideoSitesEditor: View {
     var body: some View {
         let list = draft.parsed
         let changed = draft.differs(from: saved)
-        HStack(spacing: 6) {
+        let header = HStack(spacing: 6) {
             AdvancedSettingsTitle(name: "自定义视频网站", icon: "play.rectangle")
             SettingsHelp("添加域名或网页链接。保存时只保留域名，自动忽略重复和内置网站。名单仅保存在本机，匹配的网站及其子域名会优先按视频页面解析。")
             Text("\(list.domains.count) 个网站")
@@ -73,6 +73,10 @@ struct CustomVideoSitesEditor: View {
             } label: {
                 Label("添加网站", systemImage: "plus")
             }
+        }
+        ViewThatFits(in: .horizontal) {
+            header
+            header.labelStyle(.titleOnly)
         }
         .controlSize(.small)
         .onChange(of: saved, initial: true) { _, value in

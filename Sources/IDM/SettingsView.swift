@@ -155,6 +155,8 @@ private struct IDMDangerButtonStyle: ButtonStyle {
 }
 
 struct SettingsView: View {
+    static let windowWidth: CGFloat = 560
+
     let store: DownloadStore
     @AppStorage(Prefs.maxRunningKey) private var maxRunning = 5
     @AppStorage(Prefs.preventSleepKey) private var preventSleep = true
@@ -334,7 +336,7 @@ struct SettingsView: View {
             Section {
 
                 // 1. 百度网盘
-                HStack(spacing: 12) {
+                driveRow {
                     providerBadge("度", color: Color(red: 0.0, green: 0.53, blue: 0.91))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("百度网盘").font(.system(size: 13.5, weight: .semibold))
@@ -358,7 +360,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Spacer()
+                } actions: {
                     if let exe = BaiduDownloads.executable {
                         Button(cleaningBaiduTemp ? L("清理中…") : L("清理临时转存")) {
                             let alert = NSAlert()
@@ -391,11 +393,10 @@ struct SettingsView: View {
                             .buttonStyle(IDMPrimaryButtonStyle())
                     }
                 }
-                .padding(.vertical, 3)
 
                 // 2. 阿里云盘  3. 夸克网盘（严格按 百度 → 阿里 → 夸克 顺序）
                 ForEach([CloudPanProvider.alipan, CloudPanProvider.quark], id: \.rawValue) { provider in
-                    HStack(spacing: 12) {
+                    driveRow {
                         providerBadge(provider == .alipan ? "阿" : "夸",
                                       color: provider == .alipan ? Color(red: 0.40, green: 0.31, blue: 0.96) : Theme.tint)
                         VStack(alignment: .leading, spacing: 3) {
@@ -413,7 +414,7 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        Spacer()
+                    } actions: {
                         if cloudPan.isLoggedIn(provider) {
                             if provider == .quark {
                                 Button("清理临时转存") {
@@ -442,7 +443,6 @@ struct SettingsView: View {
                                 .buttonStyle(IDMPrimaryButtonStyle())
                         }
                     }
-                    .padding(.vertical, 3)
                 }
             } header: {
                 HStack(spacing: 4) {
@@ -457,7 +457,7 @@ struct SettingsView: View {
             .tag(SettingsTab.drives)
             .onAppear { refreshBaiduStatus() }
 
-            ScrollView { BrowserSetupView(token: store.engineToken) }
+            BrowserSetupView(token: store.engineToken)
                 .tabItem { Label("浏览器扩展", systemImage: "puzzlepiece.extension") }
                 .tag(SettingsTab.browser)
 
@@ -525,7 +525,7 @@ struct SettingsView: View {
             tab = next
             settingsNav.requestedTab = nil
         }
-        .frame(width: 708, height: 640)   // 所有页同样大，切换时窗口不跳（11-05 用户定）；以内容最多的浏览器扩展页为准
+        .frame(width: Self.windowWidth, height: 480)   // 切换分页时保持窗口大小，长页面在页内滚动
         .tint(Theme.tint)
     }
 
@@ -553,6 +553,23 @@ struct SettingsView: View {
         Label(name, systemImage: ready ? "checkmark.circle.fill" : "exclamationmark.circle")
             .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(ready ? Color(nsColor: .systemGreen) : Theme.tint)
+    }
+
+    private func driveRow<Info: View, Actions: View>(@ViewBuilder info: () -> Info, @ViewBuilder actions: () -> Actions) -> some View {
+        let account = HStack(spacing: 12, content: info)
+        let buttons = HStack(spacing: 8, content: actions)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                account
+                Spacer()
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                account
+                buttons.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.vertical, 3)
     }
 
     private func providerBadge(_ text: String, color: Color) -> some View {
