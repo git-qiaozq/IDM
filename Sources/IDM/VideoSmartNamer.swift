@@ -75,10 +75,13 @@ enum VideoSmartNamer {
     }
 
     static func shouldUseAI(rawTitle: String, config: SubtitlePolishConfig) -> Bool {
+        rawTitle.count >= 24 && withNamedAI(config)
+    }
+
+    private static func withNamedAI(_ config: SubtitlePolishConfig) -> Bool {
         let base = config.effectiveBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = config.effectiveAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty, !config.model.isEmpty, (!key.isEmpty || config.usesLocalEndpoint) else { return false }
-        return rawTitle.count >= 24
+        return !base.isEmpty && !config.model.isEmpty && (!key.isEmpty || config.usesLocalEndpoint)
     }
 
     /// 同步等待轻量 AI 标题提炼（运行在 VideoSiteRunner 后台下载线程中，最长 10 秒）。
@@ -86,11 +89,13 @@ enum VideoSmartNamer {
         let base = config.effectiveBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let key = config.effectiveAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: base + (config.provider == .anthropic ? "/messages" : "/chat/completions")) else { return nil }
+        let nativeQwen = config.provider == .ollama && config.model.lowercased().contains("qwen3")
+        let host = nativeQwen && base.hasSuffix("/v1") ? String(base.dropLast(3)) : base
+        guard let url = URL(string: host + (nativeQwen ? "/api/chat" : config.provider == .anthropic ? "/messages" : "/chat/completions")) else { return nil }
 
         let (author, body) = splitAuthorAndBody(rawTitle)
         let authorHint = author.map { "作者：\($0)\n" } ?? ""
-        let systemPrompt = """
+        let instructions = """
         你是视频文件命名助手。把下面社交媒体视频的原始标题/正文，提炼成一个干净、易懂的中文文件名。
         规则：
         1. 格式严格为「核心内容 - 作者」（如果没有明确作者，只输出「核心内容」）；
@@ -103,10 +108,18 @@ enum VideoSmartNamer {
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if config.provider == .anthropic {
+        if nativeQwen {
+            payload["think"] = false
+            payload["stream"] = false
+            payload["options"] = ["temperature": 0.2, "num_predict": 72]
+            payload["messages"] = [
+                ["role": "system", "content": instructions],
+                ["role": "user", "content": userContent],
+            ]
+        } else if config.provider == .anthropic {
             req.setValue(key, forHTTPHeaderField: "x-api-key")
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            payload["system"] = systemPrompt
+            payload["system"] = instructions
             payload["max_tokens"] = 80
             payload["messages"] = [["role": "user", "content": userContent]]
         } else {
@@ -114,30 +127,32 @@ enum VideoSmartNamer {
             payload["temperature"] = 0.2
             payload["max_tokens"] = 80
             payload["messages"] = [
-                ["role": "system", "content": systemPrompt],
+                ["role": "system", "content": instructions],
                 ["role": "user", "content": userContent],
             ]
         }
-        SubtitlePolisher.applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model)
+        if !nativeQwen { SubtitlePolisher.applyLowThinkingOptions(to: &payload, provider: config.provider, model: config.model) }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
         let cfg = LocalProxy.configuration(for: url)
         cfg.timeoutIntervalForRequest = 10
         cfg.timeoutIntervalForResource = 10
-        let session = URLSession(configuration: cfg)
+        let session = SubtitleOriginGuard.makeSession(cfg)
         defer { session.finishTasksAndInvalidate() }
 
         let box = ResultBox()
         let sem = DispatchSemaphore(value: 0)
         session.dataTask(with: req) { data, response, _ in
             defer { sem.signal() }
-            guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
-                  let text = SubtitlePolisher.responseText(data, provider: config.provider) else { return }
-            box.value = text
+            guard let data, (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            if nativeQwen, let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let message = decoded["message"] as? [String: Any] {
+                box.value = message["content"] as? String
+            } else {
+                box.value = SubtitlePolisher.responseText(data, provider: config.provider)
+            }
         }.resume()
-        _ = sem.wait(timeout: .now() + 10)
-
-        guard let raw = box.value else { return nil }
+        guard sem.wait(timeout: .now() + 10) == .success, let raw = box.value else { return nil }
         let firstLine = raw.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first(where: { !$0.isEmpty }) ?? ""

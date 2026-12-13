@@ -1,3 +1,4 @@
+import Accessibility
 import AppKit
 import IOKit.pwr_mgt
 import ServiceManagement
@@ -86,7 +87,7 @@ final class SettingsNavigation: ObservableObject {
     }
 }
 
-private struct IDMPrimaryButtonStyle: ButtonStyle {
+struct IDMPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovered = false
 
@@ -106,7 +107,7 @@ private struct IDMPrimaryButtonStyle: ButtonStyle {
     }
 }
 
-private struct IDMSecondaryButtonStyle: ButtonStyle {
+struct IDMSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovered = false
 
@@ -660,14 +661,591 @@ private struct UpdateToggle: View {
     }
 }
 
+/// A native menu keeps the system selection mark on the left. The trailing
+/// attributed mark is independent of selection and never indicates a cloud test.
+private struct SubtitleProviderMenu: NSViewRepresentable {
+    typealias Provider = SubtitlePolishConfig.Provider
+    @Binding var selection: Provider
+    let configured: Set<Provider>
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.setAccessibilityLabel(L("翻译服务"))
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.selection = $selection
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        // The first item supplies only the collapsed button title in a pull-down.
+        menu.addItem(withTitle: Self.name(selection), action: nil, keyEquivalent: "")
+        menu.addItem(.sectionHeader(title: L("云端模型 API")))
+        let names = Provider.allCases.map(Self.name)
+        let font = NSFont.menuFont(ofSize: 0)
+        let width = names.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let checkPosition = ceil(width) + 24
+        menu.minimumWidth = checkPosition + 56
+        for provider in Provider.allCases where provider != .ollama {
+            menu.addItem(item(provider, checkPosition: checkPosition, coordinator: context.coordinator))
+        }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: L("本机模型")))
+        menu.addItem(item(.ollama, checkPosition: checkPosition, coordinator: context.coordinator))
+        button.menu = menu
+        button.selectItem(at: 0)
+        button.invalidateIntrinsicContentSize()
+    }
+
+    private static func name(_ provider: Provider) -> String {
+        provider == .ollama ? L("本机 Ollama") : L(provider.displayName)
+    }
+
+    private func item(_ provider: Provider, checkPosition: CGFloat, coordinator: Coordinator) -> NSMenuItem {
+        let name = Self.name(provider)
+        let item = NSMenuItem(title: name, action: #selector(Coordinator.choose(_:)), keyEquivalent: "")
+        item.target = coordinator
+        item.representedObject = provider.rawValue
+        item.state = selection == provider ? .on : .off
+        if configured.contains(provider) {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.tabStops = [NSTextTab(textAlignment: .left, location: checkPosition)]
+            let label = NSMutableAttributedString(string: name + "\t", attributes: [.paragraphStyle: paragraph])
+            label.append(NSAttributedString(string: "✓", attributes: [
+                .foregroundColor: NSColor.systemGreen, .paragraphStyle: paragraph,
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+            ]))
+            item.attributedTitle = label
+            item.toolTip = L("已配置")
+        }
+        return item
+    }
+
+    final class Coordinator: NSObject {
+        var selection: Binding<Provider>
+
+        init(selection: Binding<Provider>) { self.selection = selection }
+
+        @objc func choose(_ sender: NSMenuItem) {
+            guard let raw = sender.representedObject as? String, let provider = Provider(rawValue: raw) else { return }
+            selection.wrappedValue = provider
+        }
+    }
+}
+
+/// Invoked only for an explicit Translate button. Background, MCP and queued work never present UI.
+@MainActor
+enum SubtitleKeyPrompt {
+    static func forUserAction(_ config: SubtitlePolishConfig, manual: Bool = false) -> SubtitlePolishConfig {
+        guard let store = SubtitleCredentialStore.live, store.offerOnce(config, manual: manual) else { return config }
+        let alert = NSAlert()
+        alert.messageText = L("在线翻译") + " · " + config.serviceName
+        alert.informativeText = config.credentialExplanation + "\n\n" + config.storageExplanation + "\n" + L("翻译可能按用量计费。")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 35, width: 336, height: 24))
+        field.placeholderString = L("API 密钥")
+        field.setAccessibilityLabel(L("API 密钥"))
+        let remember = NSButton(checkboxWithTitle: L("记住在这台 Mac"), target: nil, action: nil)
+        remember.state = .off
+        remember.isEnabled = !config.hasStoredKey || config.canUseSavedKey
+        remember.frame = NSRect(x: 0, y: 0, width: 336, height: 24)
+        let group = NSView(frame: NSRect(x: 0, y: 0, width: 336, height: 61))
+        group.addSubview(field)
+        group.addSubview(remember)
+        alert.accessoryView = group
+        alert.addButton(withTitle: L("使用密钥"))
+        alert.addButton(withTitle: L("跳过在线翻译")).keyEquivalent = "\u{1b}"
+        if config.canUseSavedKey { alert.addButton(withTitle: L("使用已存密钥")) }
+        alert.window.level = .modalPanel
+        alert.window.initialFirstResponder = field
+        let response = alert.runModal()
+        defer { field.stringValue = "" }
+        guard config.matchesMenuService(SubtitlePolishConfig.current) else {
+            var stopped = config
+            stopped.aiEnabled = false
+            return stopped
+        }
+        let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if response == .alertFirstButtonReturn && !typed.isEmpty {
+            _ = store.use(config, source: .typed(typed), remember: remember.state == .on)
+        } else if response == .alertThirdButtonReturn && config.canUseSavedKey {
+            _ = store.use(config, source: .saved, remember: remember.state == .on)
+        } else {
+            store.skip(config)
+        }
+        config.notifyCredentialChange()
+        let selected = SubtitlePolishConfig.current
+        // A modal panel runs its own event loop; never use a different service after it closes.
+        guard selected.provider == config.provider, selected.serviceEndpoint == config.serviceEndpoint,
+              selected.model == config.model else {
+            var stopped = config
+            stopped.aiEnabled = false
+            return stopped
+        }
+        return selected
+    }
+}
+
+/// Only foreground controls can acquire a key. Results belong to one live request, not to a provider name.
+@MainActor
+final class SubtitleKeyControls: ObservableObject {
+    typealias Response = (ok: Bool, models: [String], message: String)
+    typealias Probe = @Sendable (SubtitlePolishConfig) async -> Response
+    enum Mode { case overview, edit, manage }
+    enum State { case hidden, invalid, empty, remembered, enabled, local }
+    enum ConnectionNotice: Equatable {
+        case testing
+        case loadingModels
+        case passed(String)
+        case failed(String)
+        case modelsReady
+        case modelsUnavailable(String)
+
+        var title: String {
+            switch self {
+            case .testing: L("正在测试连接…")
+            case .loadingModels: L("正在获取模型…")
+            case .passed: L("连接测试成功")
+            case .failed: L("连接测试失败")
+            case .modelsReady: L("已获取模型列表")
+            case .modelsUnavailable: L("未获取到模型列表")
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .testing, .loadingModels: return ""
+            case .passed(let model): return String(format: L("%@ · 本次验证可用"), model)
+            case .modelsReady: return L("请先选择模型，再测试连接。")
+            case .failed(let message), .modelsUnavailable(let message):
+                if message.isEmpty { return L("请检查网络和接口地址，稍后再试。") }
+                return message
+            }
+        }
+
+        var spoken: String { detail.isEmpty ? title : String(format: L("%@。%@"), title, detail) }
+        var pending: Bool { self == .testing || self == .loadingModels }
+    }
+
+    @Published private(set) var connection: ConnectionNotice?
+    @Published private(set) var mode: Mode = .overview
+    @Published private(set) var status: (ok: Bool, text: String)?
+    @Published private(set) var busy = false
+    @Published private(set) var cancelling = false
+    @Published var input = ""
+    @Published var remember = false
+    private var ticket: UUID?
+    private var probe: Task<Void, Never>?
+    private var authorizing = false
+    private let store: SubtitleCredentialStore?
+
+    init(store: SubtitleCredentialStore? = .live) { self.store = store }
+
+    static func state(_ config: SubtitlePolishConfig) -> State {
+        guard config.aiEnabled, config.provider.needsAPIKey else { return .hidden }
+        guard config.serviceEndpoint != nil else { return .invalid }
+        if config.sessionToken != nil { return .enabled }
+        if config.isKeylessLocal { return .local }
+        return config.canUseSavedKey ? .remembered : .empty
+    }
+
+    var typed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func reset(to mode: Mode = .overview) {
+        ticket = nil
+        if let probe {
+            cancelling = true
+            probe.cancel()
+        }
+        connection = nil
+        self.mode = mode
+        input = ""
+        remember = false
+        status = nil
+    }
+
+    private func matches(_ c: SubtitlePolishConfig) -> Bool {
+        guard let actual = store?.load() else { return false }
+        return c.matchesMenuService(actual) && c.canUseSavedKey == actual.canUseSavedKey
+            && c.secureKeyRefs?[c.provider.rawValue] == actual.secureKeyRefs?[c.provider.rawValue]
+            && c.isLegacyKey == actual.isLegacyKey
+    }
+
+    private func refresh(_ update: (SubtitlePolishConfig) -> Void) {
+        reset()
+        guard let current = store?.load() else { return }
+        update(current)
+        current.notifyCredentialChange()
+    }
+
+    func activate(_ c: SubtitlePolishConfig, saved: Bool, update: (SubtitlePolishConfig) -> Void) {
+        guard !busy, !authorizing, matches(c), let store,
+              c.aiEnabled, c.provider.needsAPIKey, c.serviceEndpoint != nil else { return }
+        if saved {
+            guard c.canUseSavedKey && c.sessionToken == nil && mode == .overview else { return }
+        } else {
+            guard mode == .edit, !typed.isEmpty, !typed.contains(where: \.isNewline) else { return }
+        }
+        authorizing = true
+        defer { authorizing = false }
+        let persist = remember && (!saved || c.isLegacyKey) && (!c.hasStoredKey || c.canUseSavedKey)
+        let ok = store.use(c, source: saved ? .saved : .typed(typed), remember: persist)
+        refresh(update)
+        if !ok { status = (false, L("密钥未启用。可以重试或更换密钥，不影响下载和原字幕。")) }
+    }
+
+    func pause(_ c: SubtitlePolishConfig, update: (SubtitlePolishConfig) -> Void) {
+        guard !authorizing, c.sessionToken != nil, matches(c), let store else { return }
+        reset()
+        store.skip(c)
+        refresh(update)
+        status = (true, c.usesLocalEndpoint && !c.hasStoredKey
+                  ? L("已停用本次密钥。本机接口仍可不带密钥使用。")
+                  : L("已暂停当前服务。下载和原字幕不受影响。"))
+    }
+
+    func forget(_ c: SubtitlePolishConfig, confirm: () -> Bool, update: (SubtitlePolishConfig) -> Void) {
+        guard !busy, !authorizing, c.canUseSavedKey, matches(c), let store else { return }
+        authorizing = true
+        defer { authorizing = false }
+        guard confirm(), matches(c) else { return }
+        let ok = store.forget(c)
+        refresh(update)
+        status = ok ? (true, L("已删除当前服务保存在本机的密钥。")) : (false, L("密钥未删除，已保留原设置。"))
+    }
+
+    func test(_ c: SubtitlePolishConfig, run: @escaping Probe = {
+        await SubtitlePolisher.testAndFetchModels(config: $0)
+    }, update: @escaping @MainActor (SubtitlePolishConfig) -> Void) {
+        guard !busy, !authorizing, mode == .overview, matches(c),
+              [.enabled, .local].contains(Self.state(c)) else { return }
+        let id = UUID()
+        ticket = id
+        busy = true
+        status = nil
+        let name = c.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        connection = name.isEmpty ? .loadingModels : .testing
+        probe = Task { [weak self] in
+            defer {
+                if self?.connection?.pending == true { self?.connection = nil }
+                self?.ticket = nil
+                self?.probe = nil
+                self?.busy = false
+                self?.cancelling = false
+            }
+            guard !Task.isCancelled, self?.ticket == id, self?.matches(c) == true else { return }
+            let result = await run(c)
+            guard let self, !Task.isCancelled, self.ticket == id, self.matches(c) else { return }
+            if !result.models.isEmpty {
+                guard let store = self.store else { return }
+                var latest = store.load()
+                latest.fetchedModels[c.provider.rawValue] = result.models
+                guard store.save(latest) else {
+                    self.status = (false, L("模型列表未保存，原设置已保留。"))
+                    return
+                }
+                guard self.ticket == id, self.matches(c) else { return }
+                update(latest)
+                latest.notifyCredentialChange()
+            }
+            guard self.ticket == id, self.matches(c) else { return }
+            if name.isEmpty {
+                self.connection = result.models.isEmpty ? .modelsUnavailable(result.message) : .modelsReady
+            } else {
+                self.connection = result.ok ? .passed(name) : .failed(result.message)
+            }
+        }
+    }
+}
+
+private struct SubtitleConnectionBanner: View {
+    let notice: SubtitleKeyControls.ConnectionNotice
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var highContrast: Bool { contrast == .increased }
+
+    private var accent: Color {
+        switch notice {
+        case .passed:
+            return scheme == .dark ? Color(red: 0.53, green: 0.90, blue: 0.71)
+                                   : Color(red: 0.06, green: 0.37, blue: 0.24)
+        case .failed, .modelsUnavailable:
+            return scheme == .dark ? Color(red: 1, green: 0.72, blue: 0.65)
+                                   : Color(red: 0.63, green: 0.16, blue: 0.09)
+        default: return .primary
+        }
+    }
+
+    @ViewBuilder private var symbol: some View {
+        switch notice {
+        case .testing, .loadingModels: ProgressView().controlSize(.small)
+        case .passed: Image(systemName: "checkmark.circle.fill")
+        case .failed, .modelsUnavailable: Image(systemName: "exclamationmark.triangle.fill")
+        case .modelsReady: Image(systemName: "list.bullet")
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            symbol.font(.system(size: 16)).foregroundStyle(accent).frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: notice.title)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+                if !notice.detail.isEmpty {
+                    Text(verbatim: notice.detail)
+                        .font(.system(size: 12.5)).foregroundStyle(.primary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 9).padding(.horizontal, 10)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            shape.fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(shape.fill(accent.opacity(notice.pending ? 0.035 : 0.07)))
+                .overlay(shape.strokeBorder(accent.opacity(highContrast ? 1 : (notice.pending ? 0.25 : 0.72)),
+                                            lineWidth: highContrast ? 2 : 1))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: notice.spoken))
+    }
+}
+
+struct SubtitleServiceKeyPanel: View {
+    @Binding var config: SubtitlePolishConfig
+    @Binding var manualModel: Bool
+    @ObservedObject var keys: SubtitleKeyControls
+    @FocusState private var focus: Focus?
+    private enum Focus { case primary, manage, input, remember, apply, cancel, replace, pause, delete }
+    private var state: SubtitleKeyControls.State { SubtitleKeyControls.state(config) }
+    private var blankModel: Bool { config.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var noKeyFallback: Bool { config.usesLocalEndpoint && !config.hasStoredKey }
+    private var title: String {
+        switch state {
+        case .empty: L("未启用")
+        case .remembered: L("尚未启用")
+        case .enabled: L("本次已启用")
+        case .local: L("本机接口 · 无需密钥")
+        case .invalid, .hidden: ""
+        }
+    }
+    private var testingTitle: String {
+        if keys.cancelling { return L("正在取消测试…") }
+        return blankModel ? L("获取模型") : L("测试连接")
+    }
+
+    private func focusOutline(_ target: Focus) -> some View {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+            .padding(-2)
+            .opacity(focus == target ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var primary: some View {
+        switch state {
+        case .enabled, .local:
+            Button(testingTitle) {
+                keys.test(config) { updated in
+                    config = updated
+                    if !updated.availableModels.contains(updated.model) { manualModel = true }
+                }
+            }
+            .buttonStyle(IDMPrimaryButtonStyle())
+            .disabled(keys.busy)
+            .focused($focus, equals: .primary).overlay { focusOutline(.primary) }
+        case .remembered:
+            Button(L("启用已存密钥")) { keys.activate(config, saved: true, update: update) }
+                .buttonStyle(IDMPrimaryButtonStyle()).disabled(keys.busy)
+                .focused($focus, equals: .primary).overlay { focusOutline(.primary) }
+        case .empty:
+            Button(L("设置密钥")) { edit() }
+                .buttonStyle(IDMPrimaryButtonStyle()).focused($focus, equals: .primary).overlay { focusOutline(.primary) }
+        case .invalid, .hidden: EmptyView()
+        }
+    }
+
+    private var identity: some View {
+        Label(title, systemImage: state == .enabled ? "key.fill" : "key")
+            .font(.system(size: 13, weight: .medium))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            primary
+            if state == .remembered || state == .enabled {
+                Button(L("管理密钥")) {
+                    keys.reset(to: .manage)
+                    focus = .replace
+                }
+                .buttonStyle(IDMSecondaryButtonStyle())
+                .focused($focus, equals: .manage).overlay { focusOutline(.manage) }
+            } else if state == .local {
+                Button(L("设置密钥")) { edit() }
+                    .buttonStyle(IDMSecondaryButtonStyle())
+                    .focused($focus, equals: .manage).overlay { focusOutline(.manage) }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func update(_ next: SubtitlePolishConfig) {
+        config = next
+        focus = .primary
+    }
+    private func edit() { keys.reset(to: .edit); focus = .input }
+    private func close() { keys.reset(); focus = .primary }
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.text.opacity(0.82))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    static func deletionAlert(_ selected: SubtitlePolishConfig) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = String(format: L("删除 %@ 已存的密钥？"), selected.serviceName)
+        alert.informativeText = L("仅删除这台 Mac 上当前服务保存的密钥，并停用本次授权。其他服务不受影响。")
+        alert.addButton(withTitle: L("取消")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L("删除密钥")).hasDestructiveAction = true
+        return alert
+    }
+
+    private func deleteSavedKey() {
+        let selected = config
+        keys.forget(selected, confirm: {
+            let alert = Self.deletionAlert(selected)
+            return alert.runModal() == .alertSecondButtonReturn
+        }, update: update)
+    }
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(format: L("%@ 的 API 密钥"), config.serviceName)).fontWeight(.medium)
+            note(L("请填写服务商提供的 API 密钥，不是 Mac 密码。"))
+            SecureField(L("API 密钥"), text: $keys.input, prompt: Text(L("粘贴密钥")))
+                .labelsHidden().textFieldStyle(.roundedBorder)
+                .focused($focus, equals: .input)
+                .onSubmit { keys.activate(config, saved: false, update: update) }
+                .disabled(keys.busy)
+            if !config.hasStoredKey || config.canUseSavedKey {
+                Toggle(L("记住在这台 Mac"), isOn: $keys.remember).toggleStyle(.checkbox)
+                    .focused($focus, equals: .remember)
+            }
+            note(config.storageExplanation)
+            if keys.typed.contains(where: \.isNewline) { note(L("请粘贴一行完整的密钥。")) }
+            HStack(spacing: 8) {
+                Button(L("启用密钥")) { keys.activate(config, saved: false, update: update) }
+                    .buttonStyle(IDMPrimaryButtonStyle())
+                    .focused($focus, equals: .apply).overlay { focusOutline(.apply) }
+                    .disabled(keys.busy || keys.typed.isEmpty || keys.typed.contains(where: \.isNewline))
+                Button(L("取消")) { close() }.buttonStyle(IDMSecondaryButtonStyle())
+                    .focused($focus, equals: .cancel).overlay { focusOutline(.cancel) }
+            }
+        }
+        .onExitCommand { close() }
+    }
+    @ViewBuilder private var managementButtons: some View {
+        Button(L("更换密钥…")) { edit() }
+            .buttonStyle(IDMSecondaryButtonStyle()).focused($focus, equals: .replace).overlay { focusOutline(.replace) }
+        if state == .enabled {
+            Button(noKeyFallback ? L("停用本次密钥") : L("暂停本次使用")) { keys.pause(config, update: update) }
+                .buttonStyle(IDMSecondaryButtonStyle()).focused($focus, equals: .pause).overlay { focusOutline(.pause) }
+        }
+        if config.canUseSavedKey {
+            Button(L("删除已存密钥…"), role: .destructive) { deleteSavedKey() }
+                .buttonStyle(IDMDangerButtonStyle()).disabled(keys.busy).focused($focus, equals: .delete).overlay { focusOutline(.delete) }
+        }
+    }
+    private var management: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(String(format: L("管理 %@ 的密钥"), config.serviceName)).fontWeight(.medium)
+                Spacer()
+                Button(L("完成")) { close() }
+                    .buttonStyle(IDMSecondaryButtonStyle()).focused($focus, equals: .cancel).overlay { focusOutline(.cancel) }
+            }
+            if state == .enabled {
+                if noKeyFallback {
+                    note(L("停用后会清除临时密钥，本机接口仍可无密钥使用。"))
+                } else {
+                    note(L("仅暂停本次打开期间该服务的新翻译，不影响下载和原字幕，已发送的请求无法撤回。"))
+                    note(L("暂停不删除已存密钥，可重新启用；临时密钥会清除，恢复需重填。"))
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { managementButtons }.fixedSize()
+                VStack(alignment: .leading, spacing: 8) { managementButtons }
+            }
+        }.onExitCommand { close() }
+    }
+
+    @ViewBuilder private var overview: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { identity.fixedSize(); Spacer(minLength: 8); actions }
+            VStack(alignment: .leading, spacing: 8) { identity; actions }
+        }
+        if let notice = keys.connection {
+            SubtitleConnectionBanner(notice: notice)
+        }
+        if state == .remembered {
+            if config.isLegacyKey {
+                Toggle(L("记住在这台 Mac"), isOn: $keys.remember).toggleStyle(.checkbox)
+                    .focused($focus, equals: .remember)
+                note(config.storageExplanation)
+            } else {
+                note(L("启用时 macOS 可能请求钥匙串授权。退出 IDM 后需重新启用。"))
+            }
+        } else if state == .empty {
+            note(config.hasStoredKey ? config.storageExplanation : L("不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。"))
+        } else if state == .enabled || state == .local {
+            if state == .enabled { note(L("退出 IDM 后本次授权结束，已存密钥不会删除。")) }
+            if blankModel { note(L("填写模型名称，或点「获取模型」向此服务请求列表。")) }
+            else { note(config.usesLocalEndpoint
+                        ? L("测试时会向本机接口发送一条短请求，不会更换模型。")
+                        : L("测试会获取模型列表并发送短请求，可能计费，不会切换模型。")) }
+        }
+        if let status = keys.status {
+            Text(status.text).font(.system(size: 12))
+                .foregroundStyle(status.ok ? Theme.text : Theme.failed)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if config.storageWarning && !config.isKeylessLocal {
+            note(L("未能使用这把密钥。可以重试或更换密钥，下载不受影响。"))
+        }
+    }
+
+    @ViewBuilder var body: some View {
+        if state == .invalid {
+            note(L("请填写有效的 HTTPS 接口地址。本机接口也可用 HTTP。请勿把密钥写在地址中。"))
+        } else if state != .hidden {
+            VStack(alignment: .leading, spacing: 8) {
+                switch keys.mode {
+                case .overview: overview
+                case .edit: editor
+                case .manage: management
+                }
+                if keys.mode != .manage {
+                    note(config.usesLocalEndpoint
+                         ? String(format: L("请求只发给本机接口 %@。"), config.serviceName)
+                         : String(format: L("翻译时，密钥、字幕和可能用到的视频标题只发给 %@，不经过 IDM 服务器，不发送视频文件。"), config.serviceName))
+                }
+                if keys.cancelling { note(L("正在结束上一次测试，请稍候。")) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .onChange(of: keys.connection) { _, current in
+                guard let current else { return }
+                AccessibilityNotification.Announcement(current.spoken).post()
+            }
+        }
+    }
+}
+
 struct SubtitleSettingsSection: View {
     @AppStorage(SubtitleTranscriber.modelPathKey) private var transcriptionModel = ""
     private static let manualTag = "__manual__"
     @State private var config = SubtitlePolishConfig.current
-    @State private var keyInput = ""
+    @StateObject private var keys = SubtitleKeyControls()
     @State private var manualModel = false
-    @State private var testing = false
-    @State private var testResult: (ok: Bool, message: String)?
     @State private var copiedOllamaCmd = false
     @State private var showOllamaGuide = false
     @State private var customOllamaModel = ""
@@ -677,11 +1255,13 @@ struct SubtitleSettingsSection: View {
     @State private var hasWhisper = SubtitleTranscriber.whisperPath != nil
     @ObservedObject private var modelDownloader = WhisperModelDownloader.shared
     @ObservedObject private var ollamaManager = OllamaModelManager.shared
+    @State private var ollamaStatusAlongsideCloud: (reachable: Bool, models: [String])?
 
     private var modelChoice: Binding<String> {
         Binding(
             get: { manualModel ? Self.manualTag : config.model },
             set: { value in
+                keys.reset()
                 if value == Self.manualTag {
                     manualModel = true
                 } else {
@@ -694,17 +1274,28 @@ struct SubtitleSettingsSection: View {
         )
     }
 
-    private var aiStatusBadge: (text: String, ready: Bool) {
-        if !config.aiEnabled {
-            return (L("未启用"), false)
+    private func isSubtitleProviderConfigured(_ provider: SubtitlePolishConfig.Provider) -> Bool {
+        let active = config.provider == provider
+        if provider == .ollama {
+            let reachable = active ? ollamaManager.reachable : ollamaStatusAlongsideCloud?.reachable
+            guard reachable == true else { return false }
+            let models = active ? ollamaManager.installedModels : (ollamaStatusAlongsideCloud?.models ?? [])
+            let model = (active ? config.model : config.selectedModels[provider.rawValue] ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return model.isEmpty ? !models.isEmpty : models.contains { $0 == model || $0 == "\(model):latest" }
         }
-        if config.isConfiguredForAI {
-            return (String(format: L("已就绪 · %@ (%@)"), config.provider.displayName, config.model), true)
-        }
-        if config.provider.needsAPIKey && !config.hasKeyForCurrentProvider {
-            return (L("待填写 API 密钥"), false)
-        }
-        return (L("待完善配置"), false)
+        let model = active ? config.model : (config.selectedModels[provider.rawValue]
+            ?? config.fetchedModels[provider.rawValue]?.first ?? provider.defaultModel)
+        guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if provider == .custom { return active && config.serviceEndpoint != nil && config.hasKey(for: provider) }
+        return config.hasKey(for: provider)
+    }
+
+    private func checkOllamaAlongsideCloud() async {
+        guard config.aiEnabled, config.provider != .ollama else { return }
+        let result = await OllamaModelManager.fetchInstalledModels()
+        guard !Task.isCancelled, config.provider != .ollama else { return }
+        ollamaStatusAlongsideCloud = (result.reachable, result.models)
     }
 
     var body: some View {
@@ -722,24 +1313,39 @@ struct SubtitleSettingsSection: View {
             SettingsToggle("在任务中提供 AI 字幕校对与翻译", isOn: $config.aiEnabled,
                            help: "新建任务时可以选择保留原字幕，或使用本机模型或云端服务翻译和校对。关闭后仍可下载视频和原字幕。")
                 .onChange(of: config.aiEnabled) {
+                    keys.reset()
                     SubtitlePolishConfig.current = config
                     if config.aiEnabled && config.provider == .ollama {
                         ollamaManager.refresh()
                     }
                 }
 
+            VStack(alignment: .leading, spacing: 5) {
+                Text(config.aiEnabled
+                     ? L("视频自带字幕时，可在新建任务里选择只下原字幕或 AI 翻译。")
+                     : L("不开启也能下载视频和原字幕。"))
+                Text("云端模型 API：通常更快，复杂对白往往译得更自然；需联网，可能按用量计费。")
+                Text("本机模型：免费、离线，不上传字幕；通常稍慢，速度取决于所选模型和电脑性能。")
+            }
+            .font(.system(size: 12)).foregroundStyle(Theme.sub).fixedSize(horizontal: false, vertical: true)
+
             if config.aiEnabled {
-                Picker("服务商", selection: $config.provider) {
-                    ForEach(SubtitlePolishConfig.Provider.allCases) { p in
-                        Text(p.displayName).tag(p)
-                    }
+                HStack {
+                    Text("翻译服务")
+                    Spacer()
+                    SubtitleProviderMenu(
+                        selection: $config.provider,
+                        configured: Set(SubtitlePolishConfig.Provider.allCases.filter(isSubtitleProviderConfigured))
+                    )
+                    .fixedSize()
+                }
+                .task(id: config.provider) {
+                    await checkOllamaAlongsideCloud()
                 }
                 .onChange(of: config.provider) {
-                    keyInput = ""
-                    testResult = nil
-                    if !config.provider.needsBaseURLInput {
-                        config.baseURL = config.provider.defaultBaseURL
-                    }
+                    keys.reset()
+                    config.baseURL = config.provider.needsBaseURLInput
+                        ? (config.customKeyEndpoint ?? "") : config.provider.defaultBaseURL
                     let list = config.availableModels
                     let saved = config.selectedModels[config.provider.rawValue]
                     if let saved, !saved.isEmpty {
@@ -753,6 +1359,7 @@ struct SubtitleSettingsSection: View {
                         manualModel = true
                     }
                     SubtitlePolishConfig.current = config
+                    config = SubtitlePolishConfig.current
                     if config.provider == .ollama {
                         ollamaManager.refresh()
                     }
@@ -874,22 +1481,14 @@ struct SubtitleSettingsSection: View {
                 } else {
                     if config.provider.needsBaseURLInput {
                         TextField("接口地址", text: $config.baseURL, prompt: Text("https://api.example.com/v1"))
-                            .onChange(of: config.baseURL) { SubtitlePolishConfig.current = config; testResult = nil }
+                            .onChange(of: config.baseURL) {
+                                keys.reset()
+                                config.sessionTokens["custom"] = nil
+                                SubtitlePolishConfig.current = config
+                            }
                     }
 
-                    if config.provider.needsAPIKey {
-                        LabeledContent {
-                            SecureField("API 密钥", text: $keyInput,
-                                        prompt: Text(config.hasKeyForCurrentProvider ? L("已保存，留空则不修改") : L("粘贴密钥")))
-                                .labelsHidden()
-                                .onSubmit { saveKey() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("API 密钥")
-                                SettingsHelp("密钥保存在本机。更换版本无需重新填写，留空会保留原密钥。")
-                            }
-                        }
-                    }
+                    SubtitleServiceKeyPanel(config: $config, manualModel: $manualModel, keys: keys)
 
                     Picker("模型", selection: modelChoice) {
                         ForEach(config.availableModels, id: \.self) { m in
@@ -912,46 +1511,25 @@ struct SubtitleSettingsSection: View {
                                help: "上方显示中文，下方显示原文。")
                     .onChange(of: config.bilingual) { SubtitlePolishConfig.current = config }
 
-                if config.provider != .ollama {
-                    HStack(spacing: 8) {
-                        Button(testing ? L("正在测试…") : L("测试连接")) { runTest() }
-                            .buttonStyle(IDMSecondaryButtonStyle())
-                            .disabled(testing || (config.provider.needsAPIKey && keyInput.isEmpty && !config.hasKeyForCurrentProvider) || config.effectiveBaseURL.isEmpty)
-                        SettingsHelp("测试连接只读取服务商最新模型列表，不产生费用；连接成功后「模型」下拉框会自动更新为最新可用模型。")
-                        Spacer()
-                        if config.provider.needsAPIKey {
-                            if !keyInput.isEmpty {
-                                Button("保存密钥") { saveKey() }
-                                    .buttonStyle(IDMPrimaryButtonStyle())
-                            } else if config.hasKeyForCurrentProvider {
-                                Button("删除密钥", role: .destructive) { deleteKey() }
-                                    .buttonStyle(IDMDangerButtonStyle())
-                            }
-                        }
-                    }
-
-                    if let testResult {
-                        Text(testResult.message)
-                            .font(.system(size: 12))
-                            .foregroundStyle(testResult.ok ? Color(nsColor: .systemGreen) : Theme.failed)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                }
             }
         } header: {
             HStack {
                 Text("AI 字幕翻译与校对").font(.system(size: 13.5, weight: .semibold))
                 Spacer()
-                let badge = aiStatusBadge
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(badge.ready ? Color(nsColor: .systemGreen) : Theme.sub.opacity(0.45))
-                        .frame(width: 6, height: 6)
-                    Text(badge.text)
+                if !config.aiEnabled {
+                    Text("未启用")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(badge.ready ? Color(nsColor: .systemGreen) : Theme.sub)
+                        .foregroundStyle(Theme.sub)
                 }
+            }
+        }
+        .onDisappear { keys.reset() }
+        .onChange(of: config.model) { keys.reset() }
+        .onReceive(NotificationCenter.default.publisher(for: SubtitlePolishConfig.didChangeNotification)) { _ in
+            let current = SubtitlePolishConfig.current
+            if current.sessionToken != config.sessionToken || current.secureKeyRefs != config.secureKeyRefs || current.legacyProviders != config.legacyProviders {
+                keys.reset()
+                config = current
             }
         }
         .onAppear {
@@ -959,6 +1537,7 @@ struct SubtitleSettingsSection: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             syncLocalModelsState()
+            Task { await checkOllamaAlongsideCloud() }
         }
 
         // 3. 无字幕视频本地语音转写（与 AI 翻译解耦，可选进阶）
@@ -1249,54 +1828,4 @@ struct SubtitleSettingsSection: View {
             .foregroundStyle(ready ? Color.green : Theme.sub)
     }
 
-    private func saveKey() {
-        let trimmed = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        config.apiKeys[config.provider.rawValue] = trimmed
-        SubtitlePolishConfig.current = config
-        keyInput = ""
-        runTest()
-    }
-
-    private func deleteKey() {
-        config.apiKeys.removeValue(forKey: config.provider.rawValue)
-        SubtitlePolishConfig.current = config
-        keyInput = ""
-        testResult = nil
-    }
-
-    private func runTest() {
-        testing = true
-        testResult = nil
-        let snapshot = config
-        let requestedProvider = snapshot.provider
-        let requestedBase = snapshot.effectiveBaseURL
-        let pendingKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
-            let res = await SubtitlePolisher.testAndFetchModels(config: snapshot, overrideKey: pendingKey.isEmpty ? nil : pendingKey)
-            // 异步测试期间若用户已切换服务或接口地址，丢弃过期结果，杜绝密钥串用
-            guard config.provider == requestedProvider, config.effectiveBaseURL == requestedBase else {
-                return
-            }
-            testing = false
-            if res.ok, !pendingKey.isEmpty {
-                config.apiKeys[requestedProvider.rawValue] = pendingKey
-                keyInput = ""
-            }
-            if !res.models.isEmpty {
-                config.fetchedModels[requestedProvider.rawValue] = res.models
-                if !manualModel, !res.models.contains(config.model) {
-                    config.model = res.models[0]
-                    config.selectedModels[requestedProvider.rawValue] = res.models[0]
-                } else if manualModel, res.models.contains(config.model) {
-                    manualModel = false
-                }
-            }
-            SubtitlePolishConfig.current = config
-            testResult = (res.ok, res.message)
-            if requestedProvider == .ollama {
-                showOllamaGuide = !res.ok || res.models.isEmpty
-            }
-        }
-    }
 }

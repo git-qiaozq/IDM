@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -69,6 +70,9 @@ struct MainView: View {
             if let folder = target.location {
                 FolderDrawerSheet(store: store, title: target.title, folder: folder)
             }
+        }
+        .sheet(item: $store.subtitleDiscoveryTarget) { target in
+            SubtitleDiscoverySheet(release: target.release)
         }
         // 移除一律先确认：一个「移除」按钮 + 「同时将文件移到废纸篓」勾选框（同迅雷、qBittorrent），记住上次的选择
         .onChange(of: store.removalTarget?.id) {
@@ -151,7 +155,7 @@ private struct Sidebar: View {
 
     var body: some View {
         List(selection: $store.section) {
-            row(.active, Image(systemName: "arrow.down.circle"))  // 闪电箭头只用在品牌位（App 图标、侧栏顶部、菜单栏），这里和其它行一样用线条图标
+            row(.active, Image(systemName: "arrow.down.circle"))  // IDM 箭头只用在品牌位（App 图标、侧栏顶部、菜单栏），这里和其它行一样用线条图标
             row(.done, Image(systemName: "checkmark.circle"))
             row(.trash, Image(systemName: "trash"))
             Section("资料库") {
@@ -1568,8 +1572,24 @@ private struct ProgressBar: View {
     }
 }
 
+@MainActor
+private final class SubtitleMenuSettings: ObservableObject {
+    static let shared = SubtitleMenuSettings()
+    @Published private(set) var config = SubtitlePolishConfig.current
+    private var observer: AnyCancellable?
+    private init() {
+        observer = NotificationCenter.default.publisher(for: SubtitlePolishConfig.didChangeNotification)
+            .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
+    }
+    func refresh() {
+        let current = SubtitlePolishConfig.current
+        if current != config { config = current }
+    }
+}
+
 private struct ItemMenu: View {
     @ObservedObject var store: DownloadStore
+    @ObservedObject private var subtitleSettings = SubtitleMenuSettings.shared
     let item: Item
     var body: some View {
         let multiSelected = store.isSelected(item.id) ? store.items.filter { store.isSelected($0.id) } : []
@@ -1614,8 +1634,24 @@ private struct ItemMenu: View {
                 let alreadyTranslated = SubtitlePolisher.hasTranslatedSubtitle(for: file)
                 let isVideo = FileSelection.videoExt.contains(file.pathExtension.lowercased())
                 if hasSub || isVideo {
-                    if !alreadyTranslated {
-                        SubtitleActions(store: store, videoURL: file, hasExternalSubtitle: hasSub)
+                    Divider()
+                    SubtitleActions(
+                        store: store,
+                        videoURL: file,
+                        hasExternalSubtitle: hasSub,
+                        menuConfig: subtitleSettings.config,
+                        actionKind: item.subtitleResultStatus == .warning || item.subtitleNotice?.contains("未完成") == true
+                            ? .retry : (alreadyTranslated ? .retranslate : .normal)
+                    )
+                    if isVideo, let source = SubtitlePolisher.editingSRTSource(for: file) {
+                        Button(L("导出剪辑用 SRT…")) {
+                            store.exportEditingSRT(from: source, video: file)
+                        }
+                    }
+                    if isVideo, let release = MovieSubtitleLookup.Release(file.lastPathComponent) {
+                        Button(L("查找在线字幕…")) {
+                            store.subtitleDiscoveryTarget = .init(release: release)
+                        }
                     }
                     if hasSub && isVideo {
                         Button("导出带字幕视频") { store.burnHardSubtitles(for: file) }
@@ -1663,16 +1699,97 @@ private struct ItemMenu: View {
 // MARK: - 已完成 / 分类
 
 private struct SubtitleActions: View {
+    enum ActionKind { case normal, retry, retranslate }
     let store: DownloadStore
     let videoURL: URL
     var hasExternalSubtitle = true
+    var menuConfig: SubtitlePolishConfig? = nil
+    var actionKind: ActionKind = .normal
+    @ObservedObject private var subtitleSettings = SubtitleMenuSettings.shared
 
     var body: some View {
-        let config = SubtitlePolishConfig.current
+        let shownConfig = menuConfig ?? subtitleSettings.config
         let mode = SubtitleMode.translate
-        let title = config.isConfiguredForAI ? mode.label + " · " + config.usageLabel : mode.label
-        Button(title) { store.polishSubtitles(for: videoURL, mode: mode, config: config) }
-            .help(config.usageNotice)
+        let baseLabel: String = switch actionKind {
+        case .normal: mode.label
+        case .retry: L("重试 AI 翻译")
+        case .retranslate: L("重新 AI 翻译")
+        }
+        let title = (shownConfig.isConfiguredForAI || shownConfig.canRequestKey) ? baseLabel + " · " + shownConfig.menuServiceLabel : baseLabel
+        Button(title) {
+            let config = SubtitlePolishConfig.current
+            guard shownConfig.matchesMenuService(config) else {
+                subtitleSettings.refresh()
+                store.notice = L("字幕服务已切换，请重新打开菜单再确认。")
+                return
+            }
+            let keepPrevious = actionKind != .normal
+            if keepPrevious, !config.isConfiguredForAI && !config.canRequestKey {
+                store.notice = L("请先在设置中配置当前字幕服务。")
+                return
+            }
+            if keepPrevious, config.isConfiguredForAI, !config.usesLocalEndpoint {
+                let confirm = NSAlert()
+                confirm.messageText = L("用当前服务重新翻译？") + " · " + config.menuServiceLabel
+                confirm.informativeText = config.usageNotice
+                confirm.addButton(withTitle: L("继续翻译"))
+                confirm.addButton(withTitle: L("取消"))
+                guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            }
+            Task {
+                if actionKind == .normal, FileSelection.videoExt.contains(videoURL.pathExtension.lowercased()) {
+                    let video = videoURL
+                    let track = await Task.detached(priority: .userInitiated) {
+                        SubtitlePolisher.embeddedSimplifiedTrack(for: video)
+                    }.value
+                    if track != nil {
+                        let existing = NSAlert()
+                        existing.messageText = L("视频已有内嵌简体中文字幕")
+                        existing.informativeText = L("只想看中文，可在播放器里选择原轨，或导出一份。需要生成双语时，选择继续翻译。")
+                        existing.addButton(withTitle: L("导出原中文字幕"))
+                        existing.addButton(withTitle: L("继续翻译"))
+                        existing.addButton(withTitle: L("取消"))
+                        switch existing.runModal() {
+                        case .alertFirstButtonReturn:
+                            store.exportEmbeddedChinese(for: video)
+                            return
+                        case .alertSecondButtonReturn:
+                            break
+                        default:
+                            return
+                        }
+                    }
+                }
+                guard config.matchesMenuService(SubtitlePolishConfig.current) else {
+                    store.notice = L("字幕服务已切换，请重新打开菜单再确认。")
+                    return
+                }
+                let entered = SubtitleKeyPrompt.forUserAction(config, manual: true)
+                if config.canRequestKey && !entered.isConfiguredForAI {
+                    store.notice = SubtitlePolishConfig.permissionHint
+                    return
+                }
+                guard actionKind != .retry, entered.isConfiguredForAI, entered.usesLocalEndpoint,
+                      await SubtitlePolisher.isLongLocalTranslation(for: videoURL) else {
+                    store.polishSubtitles(for: videoURL, mode: mode, config: entered, preservePreviousTranslation: keepPrevious)
+                    return
+                }
+                let alert = NSAlert()
+                alert.messageText = L("本机翻译可能需要较长时间")
+                alert.informativeText = L("可以继续在本机处理。使用 DeepSeek 会发送字幕文本，服务商可能按用量计费。")
+                alert.addButton(withTitle: L("继续本机翻译"))
+                alert.addButton(withTitle: L("字幕 API 设置"))
+                alert.addButton(withTitle: L("取消"))
+                switch alert.runModal() {
+                case .alertFirstButtonReturn:
+                    store.polishSubtitles(for: videoURL, mode: mode, config: entered, preservePreviousTranslation: keepPrevious)
+                case .alertSecondButtonReturn:
+                    SettingsNavigation.shared.open(.subtitles)
+                default: break
+                }
+            }
+        }
+        .help(shownConfig.usageNotice)
     }
 }
 

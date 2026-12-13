@@ -147,6 +147,19 @@ final class Gateway: @unchecked Sendable {
     private func json(_ obj: Any) -> Data { (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8) }
 
     func handle(_ r: Request) async -> (Int, Data) {
+        if r.path == "/mcp/subtitles" {
+            guard r.method == "POST", r.headers["host"] == "127.0.0.1:\(Self.port)",
+                  r.headers["origin"] == nil, r.headers["sec-fetch-site"] == nil,
+                  !token.isEmpty, r.headers["x-api-token"] == token else {
+                return (403, json(["error": "需要 IDM 本机 MCP 的授权连接。"]))
+            }
+            guard r.body.count <= 16_384, let request = try? JSONDecoder().decode(MCPSubtitleRequest.self, from: r.body),
+                  let store else {
+                return (400, json(["error": "IDM 未就绪或字幕请求格式不正确。"]))
+            }
+            let response = await store.handleMCPSubtitles(request)
+            return (200, (try? JSONEncoder().encode(response)) ?? Data("{}".utf8))
+        }
         if r.method == "OPTIONS" { return (200, Data()) }
         if r.method == "GET", r.path == WeChatHandoff.pagePath, r.headers["host"] == "127.0.0.1:\(Self.port)" {
             let status = L("正在连接 IDM 完整版扩展。如果页面没有变化，请确认扩展已启用或重新加载扩展。")
