@@ -1,5 +1,12 @@
 # What's New
 
+## 0.23.6 · 2026-12-14（开发版）
+
+- Subtitle translation keys are used for the current session by default. You can also save them in Keychain on this Mac.
+- Bilingual subtitles have improved phrasing, layout, terminology and timing. You can keep the previous translation when translating again.
+- IDM can reuse Simplified Chinese subtitles after checking the release and timing of a movie or episode.
+- Local assistants can translate video subtitles, track progress and check your subtitle settings.
+
 ## 0.23.5 · 2026-12-13（开发版）
 
 - IDM checks the status of downloads handed over by the browser to prevent duplicate tasks.
