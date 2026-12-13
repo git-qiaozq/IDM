@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.101 · 2026-12-13（开发版）
+
+- The floating download icon now returns after an extension update or when switching videos on YouTube.
+- The download icon stays below YouTube’s navigation bar as you scroll.
+
 ## 0.22.100 · 2026-12-13（开发版）
 
 - The floating download button now shows only the IDM icon, leaving more of the video visible.

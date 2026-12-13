@@ -25,9 +25,9 @@ const chrome = {
   windows: { onFocusChanged: event(), WINDOW_ID_NONE: -1 },
   scripting: { executeScript: async ({func, args, target}) => {
     assert.equal(target.tabId, tab.id);
-    assert.equal(args[0], 'video.example.org');
+    assert.deepEqual(Array.from(args), ['video.example.org', true]);
     // 模拟 Chrome 的独立执行环境，注入函数不能访问后台闭包。
-    vm.runInContext('(' + func.toString() + ')(' + JSON.stringify(args[0]) + ')', page);
+    vm.runInContext('(' + func.toString() + ')(...' + JSON.stringify(args) + ')', page);
   } }
 };
 const page = vm.createContext({ chrome, AbortController, innerWidth: 1200, innerHeight: 800,

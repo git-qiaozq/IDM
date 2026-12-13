@@ -1,13 +1,15 @@
 // 视频上悬停出现 IDM 图标：只在支持的视频站、只对足够大的视频显示，点了走工具栏面板同一条「下载这个视频」。
 // 按钮放在独立的 Shadow DOM 里叠在页面上方，不改页面自己的元素和脚本（抖音会检查脚本被改动，见 douyin-hook.js）。
 // 不引用 i18n.js：它加载时会翻译整页文字，只能给扩展自己的面板用。
-// 内置站点通过清单加载。自定义网站由后台在名单匹配后注入同一函数，使用独立脚本环境。
-function installIDMVideoButton(customHost = "") {
-  const customPage = Boolean(customHost);
-  if (customPage && location.hostname !== customHost) return false;
+// 声明式加载和后台补载共用同一函数。再次核对主机，防止执行前标签页已经跳转。
+function installIDMVideoButton(expectedHost = "", customPage = false) {
+  if (expectedHost && location.hostname !== expectedHost) return false;
   const existing = globalThis.__shandianVideoButton;
   if (existing) {
-    if (existing.customPage === customPage) return true;
+    if (existing.customPage === customPage) {
+      existing.refresh?.();
+      return true;
+    }
     if (!customPage) return false;
     existing.remove();
   }
@@ -19,6 +21,7 @@ function installIDMVideoButton(customHost = "") {
     fail: zh ? "未能添加，可点工具栏图标重试" : "Couldn't add. Retry from the toolbar icon",
   };
   const hostName = location.hostname.toLowerCase();
+  const isYouTube = !customPage && /(^|\.)youtube\.com$/.test(hostName);
   const isBilibiliLiveHome = /(^|\.)live\.bilibili\.com$/.test(hostName) && !/^\/(?:blanc\/)?\d+(?:\/|$)/.test(location.pathname);
   if (isBilibiliLiveHome) return false;
   const isStockSite = !customPage && /(^|\.)(vjshi|pixabay)\.com$/.test(hostName);
@@ -95,7 +98,7 @@ function installIDMVideoButton(customHost = "") {
     if (message.type === "removeCustomVideoButton") remove();
   }
   if (customPage) chrome.runtime.onMessage.addListener(onMessage);
-  globalThis.__shandianVideoButton = { customPage, remove };
+  globalThis.__shandianVideoButton = { customPage, remove, refresh: isYouTube ? refreshPlayer : null };
 
   function isHeroBackgroundVideo(v, r) {
     if (!isStockSite) return false;
@@ -142,11 +145,18 @@ function installIDMVideoButton(customHost = "") {
   function place() {
     if (!video?.isConnected) return hide(true);
     const r = video.getBoundingClientRect();
-    // 大播放器的上沿可能已滚出窗口。自定义站点将按钮放在仍可见区域的右上角。
-    const top = (customPage ? Math.max(r.top, 0) : r.top) + 12;
+    const clip = customPage || isYouTube;
     const useLeft = isPixabay && r.width < 560;
-    const anchorX = useLeft ? r.left + 12 : (customPage ? Math.min(innerWidth, r.right) : r.right) - 12;
-    if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || (!customPage && r.top < 0) || top > innerHeight - 48 || r.bottom < 60 || anchorX < 0 || anchorX > innerWidth) {
+    const anchorX = useLeft ? r.left + 12 : (clip ? Math.min(innerWidth, r.right) : r.right) - 12;
+    let top = (clip ? Math.max(r.top, 0) : r.top) + 12;
+    // YouTube 顶栏固定在窗口上方，滚动后将按钮放在顶栏以下的可见画面内。
+    if (isYouTube && !document.fullscreenElement) {
+      const bar = document.querySelector("#masthead-container, ytd-masthead")?.getBoundingClientRect();
+      if (bar && bar.left <= anchorX && bar.right >= anchorX && bar.top <= top && bar.bottom > 0) {
+        top = Math.max(top, bar.bottom + 12);
+      }
+    }
+    if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
     const left = useLeft ? anchorX : anchorX - size;
@@ -154,7 +164,9 @@ function installIDMVideoButton(customHost = "") {
     host.style.transform = useLeft ? "none" : "translateX(-100%)";
     host.style.top = top + "px";
     host.style.left = anchorX + "px";
-    if (!host.isConnected) document.documentElement.appendChild(host);
+    const full = isYouTube ? document.fullscreenElement : null;
+    const parent = full && full !== video && full.contains(video) ? full : document.documentElement;
+    if (host.parentNode !== parent) parent.appendChild(host);
     host.style.display = "block";
   }
 
@@ -165,11 +177,33 @@ function installIDMVideoButton(customHost = "") {
     if (now) go(); else hideTimer = setTimeout(go, 500);
   }
 
+  // 站内切换可能替换整个播放器。鼠标停在原位时，等新视频就绪后也要恢复图标。
+  function refreshPlayer() {
+    if (!chrome.runtime?.id) { remove(); return; }
+    if (document.hidden) { hide(true); return; }
+    if (video?.isConnected && host.matches(":hover")) { place(); return; }
+    const current = document.querySelector("#movie_player:hover video.html5-main-video, video:hover");
+    if (!current) { hide(true); return; }
+    clearTimeout(hideTimer);
+    video = current;
+    place();
+  }
+
+  if (isYouTube) {
+    for (const type of ["yt-navigate-finish", "loadedmetadata", "fullscreenchange", "visibilitychange"]) {
+      document.addEventListener(type, refreshPlayer, { capture: true, signal });
+    }
+    addEventListener("pageshow", refreshPlayer, { signal });
+    refreshPlayer();
+  }
+
   document.addEventListener("mousemove", (e) => {
     if (!chrome.runtime?.id) { remove(); return; }
     if (e.composedPath().includes(host)) { clearTimeout(hideTimer); return; }
     const now = Date.now();
-    if (now - lastMove < 120) return;
+    // 快速移入后停住时，不能把首次进入播放器的移动事件过滤掉。
+    const enteringPlayer = isYouTube && !video && e.target?.closest?.("#movie_player");
+    if (!enteringPlayer && now - lastMove < 120) return;
     lastMove = now;
     const found = largeVideoAt(e.clientX, e.clientY);
     if (found) { clearTimeout(hideTimer); video = found; place(); } else if (video) hide(false);
