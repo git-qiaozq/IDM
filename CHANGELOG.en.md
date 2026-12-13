@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.102 · 2026-12-13（开发版）
+
+- The main window starts smaller and still remembers your preferred size.
+- Settings brings labels and switches closer together. Buttons move to a new row when space is tight.
+
 ## 0.22.101 · 2026-12-13（开发版）
 
 - The floating download icon now returns after an extension update or when switching videos on YouTube.
