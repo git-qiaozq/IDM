@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.100 · 2026-12-13（开发版）
+
+- The floating download button now shows only the IDM icon, leaving more of the video visible.
+
 ## 0.22.99 · 2026-12-13（开发版）
 
 - Hover over or click a question mark in Settings to see more details.

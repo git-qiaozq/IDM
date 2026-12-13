@@ -11,14 +11,15 @@ const event = () => {
 const onMessage = event();
 const tab = { active: true, id: 9, url: 'https://video.example.org/watch/42?private=demo' };
 let installed = 0, lookups = 0, sent, removed = false, allowed = true;
-let button, host, move;
+let button, host, move, shadow, resetButton;
+let calls = 0, accept = true;
 const video = {
   isConnected: true,
   getBoundingClientRect: () => ({ left: 40, top: 20, width: 960, height: 540, right: 1000, bottom: 560 }),
 };
 const chrome = {
   runtime: { id: 'test', onMessage, onStartup: event(), onInstalled: event(),
-    async sendMessage(msg) { sent = msg; return { ok: true }; } },
+    async sendMessage(msg) { calls++; sent = msg; return { ok: accept }; } },
   tabs: { onUpdated: event(), onActivated: event(), query: async () => [tab],
     sendMessage: async (id, msg) => { assert.equal(id, tab.id); onMessage.send(msg); } },
   windows: { onFocusChanged: event(), WINDOW_ID_NONE: -1 },
@@ -30,12 +31,17 @@ const chrome = {
   } }
 };
 const page = vm.createContext({ chrome, AbortController, innerWidth: 1200, innerHeight: 800,
-  location: new URL(tab.url), setTimeout: () => 1, clearTimeout() {}, addEventListener() {},
+  location: new URL(tab.url), setTimeout: fn => { resetButton = fn; return 1; }, clearTimeout() {}, addEventListener() {},
   document: {
     createElement: () => {
       installed++;
-      button = { addEventListener(type, fn) { if (type === 'click') this.click = fn; } };
-      host = { style: {}, attachShadow: () => ({ querySelector: () => button }), remove: () => { removed = true; } };
+      button = {
+        dataset: {}, attributes: {}, textContent: '',
+        setAttribute(key, value) { this.attributes[key] = value; },
+        addEventListener(type, fn) { if (type === 'click') this.click = fn; }
+      };
+      shadow = { querySelector: () => button };
+      host = { style: {}, attachShadow: () => shadow, remove: () => { removed = true; } };
       return host;
     },
     documentElement: { appendChild(v) { v.isConnected = true; } },
@@ -69,9 +75,35 @@ const custom = vm.runInContext(js('custom-buttons') + '\ncustomButtons', worker)
   assert.equal(host.style.display, 'block');
   assert.equal(host.style.left, '988px');
   assert.equal(host.style.top, '32px');
-  await button.click({ preventDefault() {}, stopPropagation() {} });
+  const icon = fs.readFileSync('Resources/icon/icon.html', 'utf8');
+  const arrow = icon.match(/<path d="([^"]+)"/)[1];
+  const markup = shadow.innerHTML.match(/<button\b[^>]*>([\s\S]+)<\/button>/)[1];
+  assert.ok(markup.includes(arrow), '悬浮按钮使用应用图标的闪电箭头');
+  assert.equal(markup.replace(/<[^>]+>/g, '').trim(), '', '按钮不能显示文字');
+  function checkState(state) {
+    assert.equal(button.dataset.state, state);
+    assert.equal(button.disabled, state !== 'idle');
+    assert.ok(button.attributes['aria-label']);
+    assert.equal(button.textContent, '');
+    assert.equal(button.attributes.title, undefined);
+  }
+  const click = () => button.click({ preventDefault() {}, stopPropagation() {} });
+  checkState('idle');
+  const first = click();
+  checkState('busy');
+  await click();
+  await first;
+  assert.equal(calls, 1);
   assert.equal(sent.type, 'downloadPage');
   assert.equal(sent.customPage, true);
+  checkState('done');
+  resetButton();
+  checkState('idle');
+  accept = false;
+  await click();
+  checkState('fail');
+  resetButton();
+  checkState('idle');
   allowed = false;
   await custom.active();
   assert.equal(removed, true);

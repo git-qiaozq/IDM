@@ -1,4 +1,4 @@
-// 视频上悬停出现「下载」按钮（照迅雷）：只在支持的视频站、只对足够大的视频显示，点了走工具栏面板同一条「下载这个视频」。
+// 视频上悬停出现 IDM 图标：只在支持的视频站、只对足够大的视频显示，点了走工具栏面板同一条「下载这个视频」。
 // 按钮放在独立的 Shadow DOM 里叠在页面上方，不改页面自己的元素和脚本（抖音会检查脚本被改动，见 douyin-hook.js）。
 // 不引用 i18n.js：它加载时会翻译整页文字，只能给扩展自己的面板用。
 // 内置站点通过清单加载。自定义网站由后台在名单匹配后注入同一函数，使用独立脚本环境。
@@ -13,7 +13,7 @@ function installIDMVideoButton(customHost = "") {
   }
   const zh = (chrome.i18n?.getUILanguage?.() || "zh").toLowerCase().startsWith("zh");
   const words = {
-    idle: zh ? "下载" : "Download",
+    idle: zh ? "用 IDM 下载这个视频" : "Download this video with IDM",
     busy: zh ? "正在交给 IDM…" : "Sending…",
     done: zh ? "已交给 IDM" : "Sent to IDM",
     fail: zh ? "未能添加，可点工具栏图标重试" : "Couldn't add. Retry from the toolbar icon",
@@ -28,15 +28,60 @@ function installIDMVideoButton(customHost = "") {
   const host = document.createElement("div");
   host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; display: none; transform: translateX(-100%);";
   const root = host.attachShadow({ mode: "closed" });
+  // 沿用 Resources/icon/icon.html 的图形，去掉图标画布的外边距。
+  // 自定义站点只注入本函数，内联 SVG 无需向网页公开扩展资源。
+  const size = 32;
   root.innerHTML = `<style>
-    button { display: flex; align-items: center; gap: 5px; padding: 6px 12px; border: 0; border-radius: 8px; cursor: pointer;
-      font: 600 13px "PingFang SC", -apple-system, sans-serif; color: #fff; background: rgba(224, 153, 47, .95);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, .3); white-space: nowrap; }
-    button:hover { background: rgb(210, 135, 30); }
-    button:disabled { cursor: default; opacity: .9; }
-  </style><button type="button"></button>`;
+    button { display: block; width: ${size}px; height: ${size}px; padding: 0; border: 0;
+      border-radius: 22.45%; background: transparent; cursor: pointer; box-shadow: 0 2px 8px #0005; }
+    button:hover:enabled { filter: brightness(1.08); }
+    button:active:enabled { filter: brightness(.92); }
+    button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+    button:disabled { cursor: default; }
+    svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+    button:disabled .mark, .feedback { display: none; }
+    button[data-state="busy"] .busy, button[data-state="done"] .done,
+    button[data-state="fail"] .fail { display: inline; }
+    @media (prefers-reduced-motion: no-preference) {
+      .busy { transform-origin: center; animation: spin .85s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    }
+  </style><button type="button" aria-live="polite"><svg viewBox="100 100 824 824" aria-hidden="true">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ff8f2a"/><stop offset="1" stop-color="#d9480f"/>
+      </linearGradient>
+      <radialGradient id="top" cx="512" cy="120" r="620" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="white" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff1e4"/>
+      </linearGradient>
+      <filter id="ash" x="-30%" y="-30%" width="160%" height="160%">
+        <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#7a2500" flood-opacity=".4"/>
+      </filter>
+    </defs>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#top)"/>
+    <g class="mark" filter="url(#ash)">
+      <path d="M560 196 L410 470 H520 L452 610 H330 L512 806 L694 610 H566 L640 452 H534 L652 196 Z" fill="url(#white)"/>
+      <rect x="300" y="842" width="424" height="34" rx="17" fill="#fff"/>
+    </g>
+    <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2"/>
+    <g fill="none" stroke="white" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
+      <path class="feedback busy" d="M512 285 A227 227 0 1 1 285 512"/>
+      <path class="feedback done" d="M296 518 L449 666 L737 360"/>
+      <path class="feedback fail" d="M512 285 V555 M512 725 V728"/>
+    </g>
+  </svg></button>`;
   const button = root.querySelector("button");
-  let video = null, busy = false, hideTimer = 0, lastMove = 0;
+  function setState(state) {
+    button.dataset.state = state;
+    button.setAttribute("aria-label", words[state]);
+    button.disabled = state !== "idle";
+  }
+  setState("idle");
+  let video = null, hideTimer = 0, lastMove = 0;
   const controller = new AbortController();
   const signal = controller.signal;
   function remove() {
@@ -51,9 +96,6 @@ function installIDMVideoButton(customHost = "") {
   }
   if (customPage) chrome.runtime.onMessage.addListener(onMessage);
   globalThis.__shandianVideoButton = { customPage, remove };
-
-  const idle = () => { button.textContent = "⬇ " + words.idle; button.disabled = false; };
-  idle();
 
   function isHeroBackgroundVideo(v, r) {
     if (!isStockSite) return false;
@@ -107,7 +149,8 @@ function installIDMVideoButton(customHost = "") {
     if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT || (!customPage && r.top < 0) || top > innerHeight - 48 || r.bottom < 60 || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
-    if (isCoveredByHeader(useLeft ? anchorX + 24 : Math.max(0, anchorX - 24), top + 12)) return hide(true);
+    const left = useLeft ? anchorX : anchorX - size;
+    if (left < 0 || left + size > innerWidth || isCoveredByHeader(left + size / 2, top + size / 2)) return hide(true);
     host.style.transform = useLeft ? "none" : "translateX(-100%)";
     host.style.top = top + "px";
     host.style.left = anchorX + "px";
@@ -116,7 +159,7 @@ function installIDMVideoButton(customHost = "") {
   }
 
   function hide(now) {
-    if (busy) return;
+    if (button.disabled) return;
     clearTimeout(hideTimer);
     const go = () => { host.style.display = "none"; video = null; };
     if (now) go(); else hideTimer = setTimeout(go, 500);
@@ -138,8 +181,8 @@ function installIDMVideoButton(customHost = "") {
 
   button.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (busy) return;
-    busy = true; button.disabled = true; button.textContent = words.busy;
+    if (button.disabled) return;
+    setState("busy");
     let ok = false;
     try {
       const card = isStockSite && video ? stockCardInfo(video) : null;
@@ -152,8 +195,8 @@ function installIDMVideoButton(customHost = "") {
         ok = (await chrome.runtime.sendMessage({ type: "downloadPage", requireVideo: false, customPage }))?.ok === true;
       }
     } catch (_) {}
-    button.textContent = ok ? "✓ " + words.done : words.fail;
-    setTimeout(() => { busy = false; idle(); if (!video) hide(true); }, ok ? 2500 : 4000);
+    setState(ok ? "done" : "fail");
+    setTimeout(() => { setState("idle"); if (!video) hide(true); }, ok ? 2500 : 4000);
   });
   return true;
 }
