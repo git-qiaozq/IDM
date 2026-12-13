@@ -263,12 +263,111 @@ function setupFeishu(tabId) {
   void scan.onclick();
 }
 
+function setupFacebookVideo(tab, signal) {
+  const get = id => document.getElementById(id);
+  const scan = get("scan"), btn = get("dl");
+  const hint = get("hint"), count = get("media-count"), note = get("capture-note");
+  const detailCard = get("media-status"), detailAction = get("media-status-action");
+  const title = get("title");
+  get("batch").hidden = true;
+  get("capture").hidden = true; // Facebook detail selection is not a network capture session.
+  btn.hidden = true;
+  scan.textContent = T("重新识别当前视频");
+  note.hidden = true;
+  let candidate = null, checkID = 0, submitting = false;
+
+  const present = (found, pending) => {
+    if (signal?.aborted) return;
+    if (detailCard) detailCard.hidden = true;
+    if (detailAction) detailAction.onclick = null;
+    const url = found?.facebook && facebookVideoSelection(found.url).url;
+    candidate = url && url === found.url ? found : null;
+    btn.hidden = !candidate;
+    btn.textContent = T("下载这个视频");
+    title.textContent = candidate ? facebookSelectedName(candidate, T("Facebook 视频")) || T("Facebook 视频") : "Facebook";
+    title.title = title.textContent;
+    count.hidden = false;
+    count.textContent = T("可下载视频：{n} 条", { n: candidate ? 1 : 0 });
+    scan.hidden = Boolean(candidate);
+    hint.textContent = candidate ? T("已选中此视频，可直接下载。")
+      : pending ? T("正在识别当前视频…")
+      : found?.accessError ? T("无法读取当前页面，请检查扩展权限后重试。")
+      : found?.reason === "missingLink" ? T("未找到这条视频的详情链接。请打开它的详情页，或复制它的分享链接。")
+      : T("需要先确认你要下载哪条视频。请播放它，再点「重新识别当前视频」。");
+  };
+
+  const look = async (retainDetail = false) => {
+    const id = ++checkID;
+    scan.disabled = true;
+    if (!retainDetail) present(null, true);
+    let found, timeout;
+    try {
+      found = await Promise.race([
+        chrome.runtime.sendMessage({ type: "scanFacebookVideo", tabId: tab.id }),
+        new Promise(resolve => { timeout = setTimeout(() => resolve(null), 1600); })
+      ]);
+    } catch (_) { found = { accessError: true }; }
+    finally { clearTimeout(timeout); }
+    if (id !== checkID) return;
+    scan.disabled = false;
+    if (!submitting && (!retainDetail || found?.url === candidate?.url)) present(found, false);
+  };
+
+  scan.onclick = () => look();
+  btn.onclick = async () => {
+    const requested = candidate?.url;
+    if (!requested || submitting) return;
+    ++checkID; // a pending label lookup may not replace the selected task
+    submitting = true;
+    if (detailCard) detailCard.hidden = true;
+    btn.disabled = true;
+    btn.textContent = T("正在交给 IDM…");
+    hint.textContent = T("正在提交这条视频…");
+    const response = await chrome.runtime.sendMessage({ type: "downloadFacebookVideo", tabId: tab.id, url: requested }).catch(() => null);
+    btn.disabled = false;
+    submitting = false;
+    if (response?.ok) {
+      btn.textContent = T("已交给 IDM");
+      hint.textContent = T("在 IDM 里查看任务状态。");
+      setTimeout(() => window.close(), 1200);
+    } else if (response?.noVideo) {
+      present({ reason: "missingLink" }, false);
+    } else {
+      btn.textContent = T("下载这个视频");
+      hint.textContent = T("没能交给 IDM，请确认应用已打开后重试。");
+      if (detailCard && detailAction && candidate?.url === requested) {
+        get("media-status-title").textContent = T("已找到视频详情");
+        get("media-status-body").textContent = T("可以先打开这条视频的详情页，再点下载。");
+        detailAction.textContent = T("打开这条视频的详情");
+        detailAction.hidden = false;
+        detailAction.onclick = () => {
+          if (candidate?.url !== requested || facebookVideoSelection(requested).url !== requested) return;
+          chrome.tabs.create({ url: requested }).catch(() => {});
+        };
+        detailCard.hidden = false;
+      }
+    }
+  };
+  const detail = facebookVideoSelection(tab.url);
+  if (detail.url) {
+    present(detail, false);
+    void look(true); // optional display title only; clicking Download never waits.
+  } else {
+    void look();
+  }
+}
+
 async function main() {
   const [[tab], settings, state] = await Promise.all([
     chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []),
     chrome.storage.local.get("takeover").catch(() => null),
     chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).catch(() => null)
   ]);
+  const handoffSnapshot = await chrome.storage.session?.get?.(null)?.catch(() => ({})) || {};
+  if (Object.entries(handoffSnapshot).some(([key, value]) => key.startsWith("browser-handoff:") && value?.needsReview)) {
+    document.getElementById("handoff-review").hidden = false;
+    document.getElementById("handoff-browser").onclick = () => chrome.tabs.create({ url: "chrome://downloads/" }).catch(() => {});
+  }
   const box = document.getElementById("takeover");
   box.checked = settings?.takeover ?? true;
   box.disabled = !settings;
@@ -312,6 +411,7 @@ async function setupPage(tab, paused, rescan, signal) {
   let url;
   try { url = new URL(tab?.url || ""); } catch (_) {}
   const host = url?.hostname || "";
+  const onFacebook = typeof facebookVideoSelection === "function" && facebookVideoSelection(tab?.url).facebook;
   const builtInSite = VIDEO_SITES.some((d) => host === d || host.endsWith("." + d)) ||
     (host === "movie.douban.com" && /^\/trailer\/\d+\/?$/.test(url.pathname));
   const isWebPage = url && ["http:", "https:"].includes(url.protocol);
@@ -413,6 +513,20 @@ async function setupPage(tab, paused, rescan, signal) {
         if (r?.ok) setTimeout(() => window.close(), 1200);
       };
     }
+  } else if (onFacebook) {
+    page.hidden = false;
+    page.querySelector("#hint").textContent = "";
+    page.querySelector("#title").textContent = "Facebook";
+    for (const id of ["dl","scan","media-status","media-count","batch","capture","capture-note"]) {
+      const element = document.getElementById(id);
+      if (element) element.hidden = true;
+    }
+    if (!paused) {
+      document.getElementById("scan").hidden = false;
+      document.getElementById("media-count").hidden = false;
+      setupFacebookVideo(tab, signal);
+    }
+    return;
   } else if (!isWebPage) {
     page.querySelector("#title").textContent = T("请先打开包含视频的网页");
     page.querySelector("#dl").style.display = "none";

@@ -4,6 +4,16 @@ import SwiftUI
 /// 「关于 IDM」：介绍 / 更新记录 / 反馈。结构沿用小清。
 /// 介绍里只写功能事实和本机实测；不写竞品对比数字（单次测试不能当结论，10-27 用户指出）
 enum AppInfo {
+    static func diagnostics(in bundle: Bundle = .main) -> String {
+        let info = bundle.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? L("开发版")
+        let build = (info["CFBundleVersion"] as? String).map { "（\($0)）" } ?? ""
+        let tag = info["SDDevBuild"] as? String == "1" ? " " + L("开发版") : ""
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        return "IDM \(version)\(build)\(tag) · macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+    }
+
+
     static let owner = "git-qiaozq"
     static let repoName = "IDM"
     static let repoLabel = "github.com/\(owner)/\(repoName)"

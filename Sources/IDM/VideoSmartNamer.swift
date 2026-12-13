@@ -154,6 +154,122 @@ enum VideoSmartNamer {
 
     /// 安全重命名下载完成的视频文件（如有同名文件自动追加 `(2)`、`(3)`，绝不覆盖已有文件）。
     /// 当视频位于 yt-dlp 创建的同名专属子目录（如带字幕视频）且提供了 `rootDir` 时，同步重命名外层专属文件夹及同前缀字幕文件，确保内外名称一致。
+    static func facebookTitle(raw: String, url: String, uploader: String? = nil) -> String {
+        let metadataPrefix = #"(?i)^(?:[\d.,]+[kmb]?\s+(?:views?|reactions?|likes?)|[\d.,]+\s*次观看)(?:\s*[·•]\s*(?:[\d.,]+[kmb]?\s+(?:views?|reactions?|likes?)|[\d.,]+\s*次观看))*\s*[|｜]\s*"#
+        var text = raw
+            .replacingOccurrences(of: metadataPrefix, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+\[fb-[0-9]+\](?: \([0-9]+\))?$"#, with: "", options: .regularExpression)
+        // 兼容旧版本已保存的通用标题；编号只用于内部身份和文件归属校验。
+        if let match = try? NSRegularExpression(pattern: legacyFacebookFallback).firstMatch(
+            in: text, range: NSRange(text.startIndex..., in: text)
+        ) {
+            let author = Range(match.range(at: 1), in: text).flatMap { cleanFacebookName(String(text[$0])) }
+            return facebookFallbackTitle(author: cleanFacebookName(uploader ?? "") ?? author)
+        }
+        if isFacebookAuthorFallback(text) { return text }
+        let parts = text.split(whereSeparator: { $0 == "|" || $0 == "｜" })
+        var author = cleanFacebookName(uploader ?? "")
+        if parts.count > 1, let last = parts.last, author == nil,
+           let candidate = cleanFacebookName(String(last)), candidate.count <= 36 {
+            author = candidate
+        }
+        if let first = parts.first { text = String(first) }
+        if author == nil, let delimiter = text.range(of: " - ", options: .backwards),
+           let candidate = cleanFacebookName(String(text[delimiter.upperBound...])), candidate.count <= 36 {
+            author = candidate
+        }
+        if let author, text.hasSuffix(" - " + author) {
+            text = String(text.dropLast(author.count + 3))
+        }
+        let body = cleanFacebookName(text)
+        if let body {
+            let sentence = firstSentenceEnd(in: body, minChars: 12, maxChars: 68).map { String(body[..<$0]) }
+            let succinct = sanitizeFilename(sentence ?? smartTruncate(body, limit: 68))
+            if let author, succinct.localizedCaseInsensitiveCompare(author) != .orderedSame {
+                return succinct + " - " + author
+            }
+            return succinct
+        }
+        return facebookFallbackTitle(author: author)
+    }
+
+    private static let legacyFacebookFallback = #"(?i)^(?:(.*?)\s*·\s*)?facebook (?:视频|video)(?:\s*·\s*[0-9]{1,24})?$"#
+
+    private static func facebookFallbackTitle(author: String?) -> String {
+        guard let author else { return L("Facebook 视频") }
+        return String(format: L("%@的视频"), author)
+    }
+
+    private static func isFacebookAuthorFallback(_ title: String) -> Bool {
+        for suffix in ["的视频", "’s video"] where title.hasSuffix(suffix) {
+            let author = String(title.dropLast(suffix.count))
+            if author.count <= 36 && cleanFacebookName(author) == author { return true }
+        }
+        return false
+    }
+
+    static func facebookTitleNeedsLookup(_ title: String, url: String) -> Bool {
+        guard LinkKind.facebookVideoID(url) != nil else { return false }
+        let clean = facebookTitle(raw: title, url: url)
+        return clean.range(of: legacyFacebookFallback, options: .regularExpression) != nil || isFacebookAuthorFallback(clean)
+    }
+
+    // 只用同一身份且已核实文件归属的真实标题，不用猜测覆盖历史标题。
+    static func facebookVerifiedTitles(_ jobs: [VideoJob]) -> [String: String] {
+        var candidates: [String: Set<String>] = [:]
+        for job in jobs where job.site == "Facebook" && job.state == .done {
+            guard let id = LinkKind.facebookVideoID(job.url),
+                  let path = job.filePath,
+                  facebookFileMatches(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, id: id),
+                  !facebookTitleNeedsLookup(job.title, url: job.url) else { continue }
+            candidates[id, default: []].insert(facebookTitle(raw: job.title, url: job.url))
+        }
+        return candidates.compactMapValues { $0.count == 1 ? $0.first : nil }
+    }
+
+    static func facebookListTitle(_ job: VideoJob, verifiedTitles: [String: String]) -> String {
+        let title = facebookTitle(raw: job.title, url: job.url)
+        if job.state == .done, let id = LinkKind.facebookVideoID(job.url),
+           let path = job.filePath,
+           facebookFileMatches(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, id: id),
+           // 新的「某人视频」样式可能恰好也是用户的真实标题，不能仅凭后缀覆盖。
+           (title.range(of: legacyFacebookFallback, options: .regularExpression) != nil || job.title.range(of: legacyFacebookFallback, options: .regularExpression) != nil),
+           let verified = verifiedTitles[id] {
+            return verified
+        }
+        return title
+    }
+
+    private static func cleanFacebookName(_ raw: String) -> String? {
+        let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard input.range(of: #"(?i)^(?:https?://|blob:|data:|www\.)"#, options: .regularExpression) == nil,
+              !input.contains("�") else { return nil }
+        let clean = sanitizeFilename(input
+            .replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression))
+        let lower = clean.lowercased()
+        guard lower.range(of: #"^(?:\([0-9]+\+?\)\s*)?facebook(?: (?:watch|reels?|videos?|视频))?$"#, options: .regularExpression) == nil else { return nil }
+        guard !["", "na", "none", "facebook", "face", "facebook.com", "facebook 视频", "facebook video", "facebook reel", "video", "视频", "reel", "watch", "mp4"].contains(lower),
+              !lower.hasPrefix("facebook 视频 · "), !lower.hasPrefix("facebook video · "),
+              clean.range(of: #"(?i)^reel[ _-]+[0-9]{4,24}(?:[ _-]+(?:combined|video|audio))?(?:\.mp4)?$"#, options: .regularExpression) == nil,
+              clean.range(of: #"(?i)^(?:aq[a-z0-9 _-]{12,}|[a-z0-9_-]{24,}|[0-9]+)(?:\.mp4)?$"#, options: .regularExpression) == nil,
+              clean.range(of: #"\p{L}"#, options: .regularExpression) != nil else { return nil }
+        return clean
+    }
+
+    static func facebookPublicTitle(from data: Data, matching url: String) -> String? {
+        guard let id = LinkKind.facebookVideoID(url),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              object["id"] as? String == id,
+              let raw = object["title"] as? String,
+              cleanFacebookName(raw) != nil else { return nil }
+        return facebookTitle(raw: raw, url: url, uploader: object["uploader"] as? String)
+    }
+
+    static func facebookFileMatches(_ stem: String, id: String) -> Bool {
+        guard id.range(of: #"^[0-9]{1,24}$"#, options: .regularExpression) != nil else { return false }
+        return stem.range(of: #" \[fb-"# + id + #"\](?: \([0-9]+\))?$"#, options: .regularExpression) != nil
+    }
+
     static func renameIfNeeded(video: URL, newStem: String, rootDir: URL? = nil) -> URL {
         let sanitized = sanitizeFilename(newStem)
         guard !sanitized.isEmpty else { return video }

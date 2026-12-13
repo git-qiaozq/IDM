@@ -38,14 +38,47 @@ final class Gateway: @unchecked Sendable {
         origin == extensionOrigin && path == "/extension/add"
             && url.wholeMatch(of: #/https://x\.com/[A-Za-z0-9_]{1,15}/status/[1-9][0-9]{0,19}/video/[1-9][0-9]{0,2}/#) != nil
     }
+    // Only automatic browser handoffs carry this receipt. Keeping it on the
+    // main actor makes retries atomic with dispatch to the download store.
+    private let browserHandoffEpoch = UUID().uuidString
+    private struct BrowserHandoffReceipt {
+        let url: String
+        let time: Date
+        var ownerID: String?
+        var terminalState: String?
+    }
+    @MainActor private var browserHandoffReceipts: [UUID: BrowserHandoffReceipt] = [:]
 
     private var listener: NWListener?
     private weak var store: DownloadStore?
     private let token: String
+    private let handoffReady: @MainActor () -> Bool
+    private let handoffConflict: @MainActor (String) -> Bool
+    private let handoffDispatch: @MainActor (String, [String: String], String?, Bool, Int64?) -> Void
 
-    @MainActor init(store: DownloadStore) {
+    @MainActor convenience init(store: DownloadStore) {
+        self.init(store: store, token: store.engineToken,
+                  handoffReady: { [weak store] in store?.engineState == .running },
+                  handoffConflict: { [weak store] url in
+                      NewTaskPanels.shared.handoffState(for: url) == "pending"
+                          || store?.existingLinks(in: [url]).isEmpty == false
+                  },
+                  handoffDispatch: { [weak store] url, headers, name, forceVideo, knownSize in
+                      NewTaskPanels.shared.resetHandoffCancellation(for: url)
+                      store?.add(link: url, headers: headers, name: name, forceVideo: forceVideo, knownSize: knownSize)
+                      store?.section = .active
+                  })
+    }
+
+    @MainActor init(store: DownloadStore?, token: String,
+                    handoffReady: @escaping @MainActor () -> Bool,
+                    handoffConflict: @escaping @MainActor (String) -> Bool = { _ in false },
+                    handoffDispatch: @escaping @MainActor (String, [String: String], String?, Bool, Int64?) -> Void) {
         self.store = store
-        token = store.engineToken
+        self.token = token
+        self.handoffReady = handoffReady
+        self.handoffConflict = handoffConflict
+        self.handoffDispatch = handoffDispatch
     }
 
     func start() {
@@ -113,7 +146,7 @@ final class Gateway: @unchecked Sendable {
 
     private func json(_ obj: Any) -> Data { (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8) }
 
-    private func handle(_ r: Request) async -> (Int, Data) {
+    func handle(_ r: Request) async -> (Int, Data) {
         if r.method == "OPTIONS" { return (200, Data()) }
         if r.method == "GET", r.path == WeChatHandoff.pagePath, r.headers["host"] == "127.0.0.1:\(Self.port)" {
             let status = L("正在连接 IDM 完整版扩展。如果页面没有变化，请确认扩展已启用或重新加载扩展。")
@@ -182,7 +215,9 @@ final class Gateway: @unchecked Sendable {
         let pingVersion = r.path.hasPrefix("/extension/ping")
             ? ((try? JSONSerialization.jsonObject(with: r.body) as? [String: Any])?["version"] as? String)
             : nil
-        await MainActor.run { BrowserExtension.markConnected(browser, store: fromStore, version: pingVersion) }
+        await MainActor.run {
+            if store != nil { BrowserExtension.markConnected(browser, store: fromStore, version: pingVersion) }
+        }
         if r.path.hasPrefix("/extension/pikpak"), r.method == "POST",
            let o = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any],
            let key = o["key"] as? String, let c = o["c"] as? [String: Any],
@@ -201,8 +236,8 @@ final class Gateway: @unchecked Sendable {
         }
         if r.path.hasPrefix("/extension/ping") {
             // ready：内核已就绪。扩展拉起 App 后等到它为 true 再交任务，否则任务要排队等内核启动
-            let ready = await MainActor.run { store?.engineState == .running }
-            return (200, json(["ok": true, "version": BrowserExtension.bundledVersion, "ready": ready]))
+            let ready = await MainActor.run { handoffReady() }
+            return (200, json(["ok": true, "version": BrowserExtension.bundledVersion, "ready": ready, "browserHandoffVersion": 1, "browserHandoffEpoch": browserHandoffEpoch]))
         }
         guard r.method == "POST", let obj = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else { return (400, json(["ok": false])) }
         if let origin = r.headers["origin"], Self.storeOrigins.contains(origin), !Self.validStorePayload(obj) { return (400, json(["ok": false])) }
@@ -299,13 +334,50 @@ final class Gateway: @unchecked Sendable {
             return (200, json(["ok": true]))
         }
         guard let url = obj["url"] as? String, LinkKind.of(url) != nil else { return (400, json(["ok": false])) }
+        let handoffID: UUID?
+        if let raw = obj["browserHandoffId"] {
+            guard !fromStore, (r.path == "/extension/add" || r.path == "/extension/status"),
+                  let text = raw as? String, let id = UUID(uuidString: text) else { return (400, json(["ok": false])) }
+            handoffID = id
+        } else { handoffID = nil }
+        if handoffID != nil, let epoch = obj["browserHandoffEpoch"] as? String, epoch != browserHandoffEpoch {
+            // A restarted App cannot attest to any prior process's receipts.
+            if r.path == "/extension/status" { return (200, json(["ok": true, "state": "unknown"])) }
+            return (409, json(["ok": false]))
+        }
         if r.path.hasPrefix("/extension/status") {
             // 扩展接管的下载交过来后会来问几次：失败了就由 App 移除、扩展交回浏览器重下
-            let state = await MainActor.run { store?.handBackIfFailed(link: url) ?? "none" }
+            let state = await MainActor.run {
+                if let handoffID {
+                    guard var receipt = browserHandoffReceipts[handoffID], receipt.url == url else { return "notAccepted" }
+                    if let terminal = receipt.terminalState { return terminal }
+                    // Never act on an unrelated old or replacement row. Legacy URL-only calls retain their behavior.
+                    if receipt.ownerID == nil, let state = NewTaskPanels.shared.handoffState(for: url) {
+                        if state == "cancelled" {
+                            receipt.terminalState = state
+                            browserHandoffReceipts[handoffID] = receipt
+                        }
+                        return state
+                    }
+                    guard let store else { return "none" }
+                    let matching = store.items.filter { $0.linkKey == DownloadStore.linkKey(url) }
+                    guard matching.count == 1, let item = matching.first,
+                          receipt.ownerID == nil || receipt.ownerID == item.id else { return "unknown" }
+                    if case .pending = item.source { return "waiting" }
+                    receipt.ownerID = item.id
+                    let state = store.handBackIfFailed(link: url)
+                    if state == "failed" || state == "done" { receipt.terminalState = state }
+                    browserHandoffReceipts[handoffID] = receipt
+                    return state
+                }
+                if let state = NewTaskPanels.shared.handoffState(for: url) { return state }
+                return store?.handBackIfFailed(link: url) ?? "none"
+            }
             return (200, json(["ok": true, "state": state]))
         }
         let headers = obj["headers"] as? [String: String] ?? [:]
         if obj["mediaType"] as? String == "xVideoButton" {
+            guard handoffID == nil else { return (400, json(["ok": false])) }
             guard Self.allowsXVideoButton(origin: r.headers["origin"], path: r.path, url: url) else {
                 return (400, json(["ok": false]))
             }
@@ -335,11 +407,22 @@ final class Gateway: @unchecked Sendable {
             ?? (obj["size"] as? Int).map(Int64.init)
             ?? (obj["totalBytes"] as? Int64)
             ?? (obj["totalBytes"] as? Int).map(Int64.init)
-        await MainActor.run {
-            store?.add(link: url, headers: headers, name: obj["name"] as? String, forceVideo: forceVideo, knownSize: knownSize)
-            store?.section = .active
+        let code = await MainActor.run { () -> Int in
+            if let handoffID {
+                if let prior = browserHandoffReceipts[handoffID] { return prior.url == url ? 200 : 409 }
+                guard handoffReady() else { return 503 }
+                browserHandoffReceipts = browserHandoffReceipts.filter { Date().timeIntervalSince($0.value.time) < 21_600 }
+                guard browserHandoffReceipts.count < 1024 else { return 503 }
+                let key = DownloadStore.linkKey(url)
+                guard !handoffConflict(url), !browserHandoffReceipts.values.contains(where: {
+                    $0.terminalState == nil && DownloadStore.linkKey($0.url) == key
+                }) else { return 409 }
+                browserHandoffReceipts[handoffID] = BrowserHandoffReceipt(url: url, time: Date())
+            }
+            handoffDispatch(url, headers, obj["name"] as? String, forceVideo, knownSize)
+            return 200
         }
-        return (200, json(["ok": true]))
+        return (code, json(["ok": code == 200]))
     }
 
     // MARK: Gopeed 扩展

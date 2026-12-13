@@ -22,6 +22,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   };
   const hostName = location.hostname.toLowerCase();
   const isYouTube = !customPage && /(^|\.)youtube\.com$/.test(hostName);
+  const isFacebook = !customPage && /(^|\.)facebook\.com$/.test(hostName);
   const isX = !customPage && /(^|\.)(x|twitter)\.com$/.test(hostName);
   const isBilibiliLiveHome = /(^|\.)live\.bilibili\.com$/.test(hostName) && !/^\/(?:blanc\/)?\d+(?:\/|$)/.test(location.pathname);
   if (isBilibiliLiveHome) return false;
@@ -296,7 +297,15 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     let xError = "";
     try {
       const card = isStockSite && video ? stockCardInfo(video) : null;
-      if (isX && !location.pathname.startsWith("/i/broadcasts/")) {
+      if (isFacebook) {
+        const match = typeof facebookVideoSelection === "function" && facebookVideoSelection(location.href, document, video);
+        if (!match?.url) {
+          xError = zh ? "无法确定视频，请打开详情页重试" : "Open the video details and try again";
+        } else {
+          ok = (await chrome.runtime.sendMessage({ type: "downloadFacebookVideo", url: match.url,
+            title: match.title, author: match.author }))?.ok === true;
+        }
+      } else if (isX && !location.pathname.startsWith("/i/broadcasts/")) {
         // 点击时再核对一次，避免滚动后复用的播放器已经换帖。失败时绝不退回整页抓取。
         const url = xVideoURL(video);
         if (!url || url !== xTarget) {

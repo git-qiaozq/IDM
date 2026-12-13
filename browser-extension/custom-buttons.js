@@ -54,6 +54,9 @@ const customButtons = (() => {
           return;
         }
       }
+      if (/(^|\.)facebook\.com$/i.test(url.hostname)) {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["facebook-media.js"] });
+      }
       await chrome.scripting.executeScript({
         target: { tabId: tab.id }, func: installIDMVideoButton, args: [url.hostname, !builtIn]
       });

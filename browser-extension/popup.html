@@ -108,6 +108,11 @@
     </label>
   </div>
   <div class="detection-note" id="detection-note" role="status"></div>
+    <section class="notice-card" id="handoff-review" aria-live="polite" hidden>
+      <div class="notice-title">有下载需要核对</div>
+      <p class="notice-body">请先检查 IDM 中是否已有这条任务。若没有，请在浏览器中恢复暂停的下载。</p>
+      <button class="scan" id="handoff-browser">查看浏览器下载</button>
+    </section>
   <div class="page" id="page" hidden>
     <div class="title" id="title"></div>
     <div class="notice-card" id="cloud-notice" hidden>
@@ -116,6 +121,12 @@
     </div>
     <button class="main" id="wechat-toggle" hidden>下载视频号 ›</button>
     <div id="wechat" hidden><input class="wechat-input" id="wechat-link" placeholder="粘贴微信视频号分享链接"><button class="main" id="wechat-download">解析并下载视频号</button><div class="hint">链接将交给已登录的腾讯元宝解析，不读取聊天记录。</div></div>
+    <div class="hint" id="media-count" hidden></div>
+    <section class="notice-card" id="media-status" aria-live="polite" hidden>
+      <div class="notice-title" id="media-status-title"></div>
+      <p class="notice-body" id="media-status-body"></p>
+      <button class="main" id="media-status-action"></button>
+    </section>
     <button class="main" id="dl">下载这个视频</button>
     <button class="scan" id="capture" title="开启后播放音频或视频即可自动捕获，仅作用于当前标签页，5 分钟后自动停止">侦测本页面音视频</button>
     <div class="stop-confirm" id="stop-confirm" hidden>
@@ -149,6 +160,7 @@
   </label>
   <script src="i18n.js"></script>
   <script src="zip-pack.js"></script>
+  <script src="facebook-media.js"></script>
   <script src="popup.js"></script>
   <script src="batch-ui.js"></script>
 </body>

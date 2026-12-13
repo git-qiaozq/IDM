@@ -1,5 +1,5 @@
 var T = globalThis.T || ((text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values?.[key]));  // 测试环境没有 i18n.js
-importScripts("i18n.js", "video-detection.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js", "video-button.js", "custom-buttons.js");
+importScripts("i18n.js", "facebook-media.js", "video-detection.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js", "video-button.js", "custom-buttons.js");
 
 async function cloudDownloadTab(sender, tabId) {
   if (sender?.tab?.id) return sender.tab;
@@ -92,9 +92,21 @@ async function refreshBadge() {
 refreshBadge().catch(error => console.warn("IDM toolbar", error));
 
 // 网盘、登录后才能下的文件要带上浏览器的 Cookie、来源页和 UA，内核才能以同样身份下载
+// YouTube 下载器只使用公开信息。手动下载、浏览器接管和打包入口都不读取登录态。
+function isYouTubeTransfer(url, referrer) {
+  return [url, referrer].some(value => {
+    if (!value) return false;
+    try {
+      const host = new URL(value).hostname.toLowerCase().replace(/\.$/, "");
+      return /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(host);
+    } catch (_) { return false; }
+  });
+}
+
 async function headersFor(url, referrer) {
   const headers = { "User-Agent": navigator.userAgent };
   if (referrer) headers["Referer"] = referrer;
+  if (isYouTubeTransfer(url, referrer)) return headers;
   try {
     const cookies = await chrome.cookies.getAll({ url });
     if (cookies.length) headers["Cookie"] = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
@@ -105,8 +117,9 @@ async function headersFor(url, referrer) {
 // 抖音、小红书要登录才能拿到视频：把浏览器里这两家的登录信息一起交给 App（只在用户右键这两家的页面时）
 const LOGIN_SITES = ["douyin.com", "xiaohongshu.com", "xinpianchang.com"];
 
-async function loginCookies(url) {
-  const host = new URL(url).hostname;
+async function loginCookies(url, referrer) {
+  if (isYouTubeTransfer(url, referrer)) return undefined;
+  const host = new URL(referrer || url).hostname;
   const site = LOGIN_SITES.find((d) => host === d || host.endsWith("." + d));
   if (!site) return undefined;
   const cookies = await chrome.cookies.getAll({ domain: site });
@@ -478,9 +491,60 @@ async function isCustomVideoPage(raw) {
   } catch (_) { return false; }
 }
 
+async function scanFacebookInTab(tab, includeLabel = false) {
+  const page = facebookVideoSelection(tab.url);
+  if (!page.facebook || (page.url && !includeLabel)) return page;
+  try {
+    const [probe] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: facebookVideoSelection, args: [tab.url, "active-document"],
+      // Run only in the active tab's main frame and isolated extension world.
+    });
+    if (page.url && probe?.result?.url !== page.url) return page;
+    return probe?.result?.facebook ? probe.result : { ...page, accessError: true };
+  } catch (_) { return page.url ? page : { ...page, accessError: true }; }
+}
+
+function rememberFacebookSelection(tab, selection) {
+  const active = rememberFacebookSelection.active ??= new Map();
+  const now = Date.now();
+  for (const [id, proof] of active) if (proof.expires <= now) active.delete(id);
+  if (selection?.url) active.set(tab.id, { page: tab.url, selection, expires: now + 90000 });
+  else if (selection === null) active.delete(tab.id);
+  const proof = active.get(tab.id);
+  if (!proof || proof.page !== tab.url) return null;
+  return proof.selection;
+}
+
+// A double click or a second browser control may arrive while the first
+// handoff is pending; share that single result. Only a success gets a short cooldown.
+async function handoffFacebookVideo(tab, url, metadata) {
+  const recent = handoffFacebookVideo.recent ??= new Map();
+  const key = tab.id + ":" + url;
+  const before = recent.get(key);
+  if (before && before.until > Date.now()) return before.promise;
+  for (const [oldKey, entry] of recent) if (entry.until <= Date.now()) recent.delete(oldKey);
+  const entry = { until: Infinity };
+  entry.promise = Promise.resolve().then(() => sendToApp(url, url, facebookSelectedName(metadata) || undefined, tab.id)).then(ok => {
+    if (ok === true) entry.until = Date.now() + 3000;
+    else if (recent.get(key) === entry) recent.delete(key);
+    return ok;
+  }, error => {
+    if (recent.get(key) === entry) recent.delete(key);
+    throw error;
+  });
+  recent.set(key, entry);
+  return entry.promise;
+}
+
 async function downloadVideoInTab(tab, requireVideo = false, customPage = false) {
   // 名单内优先解析原始页面。避免误取预览、播放器初始化分片或之前侦测到的媒体。
   if (customPage) return sendToApp(tab.url, tab.url, undefined, tab.id, "customPage");
+  // Facebook posts are handled by their exact permalink; raw feed fetches can
+  // be audio-only, init chunks, or ranges from a completely different video.
+  if (typeof facebookVideoSelection === "function" && facebookVideoSelection(tab.url).facebook) {
+    const selected = await scanFacebookInTab(tab);
+    return selected.url ? handoffFacebookVideo(tab, selected.url, selected) : null;
+  }
   let picked = await pickInTab(tab.id);
   // 抖音页面如果是扩展装好 / 更新之前打开的，douyin-hook.js 没挂上、什么都没记：刷新一次再取（10-29 用户：点了没下成）
   if (!picked && /(^|\.)douyin\.com$/.test(new URL(tab.url).hostname)) {
@@ -553,7 +617,7 @@ async function launchApp(tabId) {
 // tabId：传了就表示是用户主动点的，App 没开时自动打开它；浏览器自动接管的下载不传，App 没开就让浏览器自己下
 async function sendToApp(url, referrer, name, tabId, mediaType, size) {
   const headers = url.startsWith("http") ? await headersFor(url, referrer) : {};
-  const cookies = url.startsWith("http") ? await loginCookies(referrer || url) : undefined;
+  const cookies = url.startsWith("http") ? await loginCookies(url, referrer) : undefined;
   const body = { url, headers, cookies, name, mediaType };
   if (Number.isSafeInteger(size) && size > 0) body.size = size;
   const post = () => fetch(APP, {
@@ -568,6 +632,35 @@ async function sendToApp(url, referrer, name, tabId, mediaType, size) {
     if (tabId === undefined || !(await launchApp(tabId))) return false;
     return post().catch(() => false);
   }
+}
+
+// Automatic takeover requires a durable receipt on the running App.
+async function automaticHandoffReady() {
+  try {
+    const r = await fetch(PING, { method: "POST", signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return false;
+    const info = await r.json();
+    return info.ready === true && info.browserHandoffVersion === 1 && typeof info.browserHandoffEpoch === "string" ? info.browserHandoffEpoch : null;
+  } catch (_) { return false; }
+}
+
+async function postBrowserHandoff(url, referrer, name, size, browserHandoffId, browserHandoffEpoch) {
+  const headers = await headersFor(url, referrer);
+  const cookies = await loginCookies(url, referrer);
+  const body = { url, headers, cookies, name, browserHandoffId, browserHandoffEpoch };
+  if (Number.isSafeInteger(size) && size > 0) body.size = size;
+  // Retry the same ID once: losing the HTTP response is not a refusal.
+  let ambiguous = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(APP, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(3000) });
+      if (r.ok) return "accepted";
+      if (!ambiguous) return "rejected";
+      break;
+    } catch (_) { ambiguous = true; }
+  }
+  return "unknown";
 }
 
 // 图片、网页、文本、GitHub 2FA 恢复码和已知很小的文件留给浏览器：多连接快不了，一次性敏感文件也不应被拦截
@@ -699,7 +792,7 @@ async function restoreBrowserDownload(downloadId, url) {
     } catch (_) {}
   }
   handedBack.add(url);
-  try { chrome.downloads.download({ url }); } catch (_) {}
+  try { await chrome.downloads.download({ url }); } catch (_) { handedBack.delete(url); }
 }
 
 async function cancelBrowserDownload(downloadId) {
@@ -727,43 +820,106 @@ setBrowserDownloadUI(true);
 
 // 后台无感防丢接管：先暂停浏览器原任务，等 IDM 真正收到字节（receiving / done）后才取消浏览器原任务；
 // 若 IDM 失败则优先恢复浏览器原任务，保底重新交给浏览器下。
-async function watchHandOver(url, downloadId) {
-  try {
-    await watchHandOverInner(url, downloadId);
-  } finally {
-    await releaseBrowserDownloadUI();
+const HANDOFF_PREFIX = "browser-handoff:";
+const activeHandoffs = new Set();
+const releasedBrowserHandoffs = new Set();
+const nativeOwnedHandoffs = new Set();
+chrome.downloads.onChanged?.addListener(delta => {
+  if (!activeHandoffs.has(delta.id) || nativeOwnedHandoffs.has(delta.id)) return;
+  if ((delta.paused?.previous === true && delta.paused.current === false) || delta.state?.current === "complete") {
+    releasedBrowserHandoffs.add(delta.id);
+  }
+});
+const handoffKey = id => HANDOFF_PREFIX + id;
+async function trackHandoff(id, entry) {
+  try { await chrome.storage.session.set({ [handoffKey(id)]: entry }); } catch (_) {}
+}
+async function forgetHandoff(id) {
+  activeHandoffs.delete(id);
+  releasedBrowserHandoffs.delete(id);
+  nativeOwnedHandoffs.delete(id);
+  try { await chrome.storage.session.remove(handoffKey(id)); } catch (_) {}
+  void refreshBadge().catch(() => {});
+}
+async function restoreHandoffWatchers() {
+  if (!chrome.storage?.session) return;
+  const records = await chrome.storage.session.get(null);
+  for (const [key, entry] of Object.entries(records)) {
+    if (!key.startsWith(HANDOFF_PREFIX) || !entry?.url || !httpDownloadURL(entry.url)) continue;
+    const id = Number(key.slice(HANDOFF_PREFIX.length));
+    if (!Number.isSafeInteger(id) || activeHandoffs.has(id)) continue;
+    activeHandoffs.add(id);
+    const [item] = await chrome.downloads.search({ id }).catch(() => []);
+    // Don't claim or restart a browser download the user already resumed or finished.
+    if (!entry.browserCancelled && !item?.paused) { await forgetHandoff(id); continue; }
+    void watchHandOverInner(entry.url, id, !!entry.browserCancelled, entry.browserHandoffId, !!entry.accepted, entry.browserHandoffEpoch, !!entry.needsReview).finally(() => forgetHandoff(id));
   }
 }
+void restoreHandoffWatchers().catch(() => {});
 
-async function watchHandOverInner(url, downloadId) {
-  let browserCancelled = false;
-  for (let i = 0; i < 70; i++) {
-    await new Promise((r) => setTimeout(r, i < 15 ? 1000 : 5000));
-    await chrome.runtime.getPlatformInfo(); // 调一次扩展接口，后台脚本不会因空闲 30 秒被回收
+async function watchHandOverInner(url, downloadId, browserCancelled = false, browserHandoffId, accepted = false, browserHandoffEpoch, needsReview = false) {
+  let outages = 0;
+  let unknown = 0;
+  if (browserCancelled) nativeOwnedHandoffs.add(downloadId);
+  const markReview = async (next) => {
+    if (next === needsReview) return;
+    needsReview = next;
+    await trackHandoff(downloadId, { url, browserCancelled, browserHandoffId, browserHandoffEpoch, accepted, needsReview });
+    void refreshBadge().catch(() => {});
+  };
+  // Keep waiting while the app reports an open confirmation. Only transfer
+  // ownership once IDM has actually received data.
+  for (let i = 0; ; i++) {
+    if (releasedBrowserHandoffs.has(downloadId)) return;
+    const interval = needsReview || browserCancelled ? Math.min(25_000, 5000 + (i * 1000)) : i < 15 ? 1000 : 5000;
+    await new Promise((r) => setTimeout(r, interval));
+    if (releasedBrowserHandoffs.has(downloadId)) return;
+    await chrome.runtime.getPlatformInfo();
     let state;
     try {
-      const r = await fetch(STATUS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
-      state = (await r.json()).state;
+      const r = await fetch(STATUS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, browserHandoffId, browserHandoffEpoch }), signal: AbortSignal.timeout(3000) });
+      state = r.ok ? (await r.json()).state : "none";
+      outages = 0;
+      if (releasedBrowserHandoffs.has(downloadId)) return;
     } catch (_) {
+      if (++outages < 3) continue;
+      if (browserHandoffId) {
+        if (!browserCancelled) await markReview(true);
+        continue;
+      }
       if (!browserCancelled) await restoreBrowserDownload(downloadId, url);
       return;
     }
+    const known = ["pending", "running", "waiting", "receiving", "done", "cancelled", "failed"].includes(state);
+    if (known) { unknown = 0; await markReview(false); }
+    else unknown++;
+    if (browserHandoffId && !accepted && ["pending", "running", "waiting", "receiving", "done"].includes(state)) {
+      accepted = true;
+      await trackHandoff(downloadId, { url, browserCancelled, browserHandoffId, browserHandoffEpoch, accepted });
+    }
     if ((state === "receiving" || state === "done") && !browserCancelled) {
       browserCancelled = true;
+      nativeOwnedHandoffs.add(downloadId);
       await cancelBrowserDownload(downloadId);
+      await trackHandoff(downloadId, { url, browserCancelled, browserHandoffId, browserHandoffEpoch, accepted });
+    }
+    if (state === "cancelled") {
+      if (!browserCancelled) await cancelBrowserDownload(downloadId);
+      return;
     }
     if (state === "failed") {
       await restoreBrowserDownload(browserCancelled ? undefined : downloadId, url);
       return;
     }
     if (state === "done") return;
-    if (state === "none" && i >= 21) {
-      // 用户在确认框取消或 45 秒未确认：安全清理浏览器暂停项，不误恢复
-      if (!browserCancelled) await cancelBrowserDownload(downloadId);
-      return;
+    if (!known && unknown >= 12) {
+      if (!browserHandoffId || (!accepted && state === "notAccepted")) {
+        if (!browserCancelled) await restoreBrowserDownload(downloadId, url);
+        return;
+      }
+      if (!browserCancelled) await markReview(true);
     }
   }
-  if (!browserCancelled) await cancelBrowserDownload(downloadId);
 }
 
 chrome.downloads.onCreated.addListener(async (item) => {
@@ -772,23 +928,64 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!httpDownloadURL(url) || item.byExtensionId || !worthTakingOver(item) || !(await enabled())) return;
   if (!consumeDownloadClick(item)) return;
   if (!firstTakeover(url, Date.now())) return;
+  // Ask only when the desktop app is actually available, so launching it is
+  // never an additional browser prompt in the automatic path.
+  const browserHandoffEpoch = await automaticHandoffReady();
+  if (!browserHandoffEpoch) return;
+  const browserHandoffId = crypto.randomUUID();
   const knownSize = item.totalBytes > 0 ? item.totalBytes : (item.fileSize > 0 ? item.fileSize : undefined);
   const name = item.filename ? item.filename.split(/[\\/]/).pop() : undefined;
   let paused = false;
-  await holdBrowserDownloadUI();
-  try { await chrome.downloads.pause(item.id); paused = true; } catch (_) {}
-  if (await sendToApp(url, item.referrer, name, undefined, undefined, knownSize)) {
-    watchHandOver(url, paused ? item.id : undefined);
-    if (!paused) await cancelBrowserDownload(item.id);
-  } else {
-    if (paused) {
-      try { await chrome.downloads.resume(item.id); } catch (_) {}
-    }
+  let dispatched = false;
+  let preserveReview = false;
+  let releasedUI = false;
+  const restoreUI = async () => {
+    if (releasedUI) return;
+    releasedUI = true;
     await releaseBrowserDownloadUI();
+  };
+  await holdBrowserDownloadUI();
+  // This setting is browser-wide. Suppress the initial duplicate notification
+  // but never leave unrelated downloads hidden while the app awaits a user.
+  const uiTimeout = setTimeout(() => { void restoreUI(); }, 2500);
+  try {
+    // If Chrome already finished or couldn't pause this item, leave it alone.
+    activeHandoffs.add(item.id);
+    await trackHandoff(item.id, { url, browserCancelled: false, browserHandoffId, browserHandoffEpoch });
+    await chrome.downloads.pause(item.id);
+    paused = true;
+    await trackHandoff(item.id, { url, browserCancelled: false, browserHandoffId, browserHandoffEpoch, accepted: false });
+    dispatched = true;
+    const receipt = await postBrowserHandoff(url, item.referrer, name, knownSize, browserHandoffId, browserHandoffEpoch);
+    if (receipt === "rejected") await restoreBrowserDownload(item.id, url);
+    else {
+      const accepted = receipt === "accepted";
+      await trackHandoff(item.id, { url, browserCancelled: false, browserHandoffId, browserHandoffEpoch, accepted });
+      await watchHandOverInner(url, item.id, false, browserHandoffId, accepted, browserHandoffEpoch);
+    }
+  } catch (_) {
+    if (paused && !releasedBrowserHandoffs.has(item.id)) {
+      if (!dispatched) await restoreBrowserDownload(item.id, url);
+      else {
+        // An unexpected API error after dispatch says nothing about App ownership.
+        preserveReview = true;
+        await trackHandoff(item.id, { url, browserHandoffId, browserHandoffEpoch, needsReview: true });
+        void refreshBadge().catch(() => {});
+      }
+    }
+  } finally {
+    clearTimeout(uiTimeout);
+    await restoreUI();
+    if (preserveReview) activeHandoffs.delete(item.id);
+    else await forgetHandoff(item.id);
   }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.mediaType === "video" && typeof facebookVideoSelection === "function" && facebookVideoSelection(tab?.url).facebook) {
+    await downloadVideoInTab(tab);
+    return;
+  }
   if (info.mediaType === "video" && !info.linkUrl && await isCustomVideoPage(tab?.url)) {
     await downloadVideoInTab(tab, false, true);
     return;
@@ -868,13 +1065,40 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     downloadXVideo(msg.url, _sender).then(ok => reply({ ok }), () => reply({ ok: false }));
     return true;
   }
+  if (msg.type === "scanFacebookVideo") {
+    chrome.tabs.get(msg.tabId).then(async tab => {
+      const selected = await scanFacebookInTab(tab, true);
+      rememberFacebookSelection(tab, selected.url ? selected : null);
+      return selected;
+    }).then(reply, () => reply({ facebook: true, url: null, accessError: true }));
+    return true;
+  }
+  if (msg.type === "downloadFacebookVideo") {
+    (async () => {
+      const senderTab = _sender.tab;
+      const isPopup = _sender.url === chrome.runtime.getURL("popup.html");
+      if (!senderTab?.id && !isPopup) return { ok: false, noVideo: true };
+      const tab = await chrome.tabs.get(senderTab?.id ?? msg.tabId);
+      if (!facebookVideoSelection(tab.url).facebook) return { ok: false, noVideo: true };
+      const exact = facebookVideoSelection(msg.url);
+      if (!exact.url || exact.url !== msg.url) return { ok: false, noVideo: true };
+      const remembered = !senderTab?.id ? rememberFacebookSelection(tab) : null;
+      const selected = senderTab?.id
+        ? { ...exact, title: msg.title, author: msg.author } // hover already attached to the exact DOM element
+        : remembered?.url === exact.url ? remembered      // preserve the popup's explicit choice when playback changes
+        : await scanFacebookInTab(tab);
+      if (!selected.url || selected.url !== exact.url) return { ok: false, noVideo: true };
+      return { ok: (await handoffFacebookVideo(tab, selected.url, selected)) === true };
+    })().then(reply, () => reply({ ok: false }));
+    return true;
+  }
   if (msg.type === "downloadPage") {
     // 工具栏面板会带 tabId；视频上的「下载」按钮从页面里发来，用发送它的标签页
     chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo, msg.customPage === true)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(() => reply({ ok: false }));
     return true; // 异步回复
   }
   if (msg.type === "startCapture") {
-    chrome.tabs.get(msg.tabId).then(tab => startNetworkCapture(tab.id, tab.url, tab.title)).then(ok => reply({ ok })).catch(() => reply({ ok: false }));
+    chrome.tabs.get(msg.tabId).then(tab => facebookVideoSelection(tab.url).facebook ? false : startNetworkCapture(tab.id, tab.url, tab.title)).then(ok => reply({ ok })).catch(() => reply({ ok: false }));
     return true;
   }
   if (msg.type === "stopCapture") {
@@ -1095,6 +1319,7 @@ async function scanTabMedia(tabId) {
   if (videoDetection.paused) return { items: [] };
   const tab = await chrome.tabs.get(tabId);
   if (!/^https?:\/\//i.test(tab.url)) return { items: [] };
+  if (typeof facebookVideoSelection === "function" && facebookVideoSelection(tab.url).facebook) return { items: [], captureActive: false };
   const [items, captured] = await Promise.all([scanPageMedia(tab.id, tab.url), capturedForTab(tab.id)]);
   if (videoDetection.paused) return { items: [] };
   const seen = new Set(items.map(x => x.url));
@@ -1102,7 +1327,15 @@ async function scanTabMedia(tabId) {
   return { items: [...items, ...extra], captureActive: captured.active };
 }
 
+async function restoreGitHubDownloadClickListeners() {
+  const tabs = await chrome.tabs.query({ url: "https://github.com/*" });
+  await Promise.allSettled(tabs.filter(tab => Number.isInteger(tab.id)).map(tab =>
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["download-click.js"] })
+  ));
+}
+
 chrome.runtime.onInstalled.addListener(async (details) => {
+  void restoreGitHubDownloadClickListeners().catch(() => {});
   await chrome.contextMenus.removeAll();   // 更新扩展时旧菜单还在，先清掉再建
   chrome.contextMenus.create({ id: "shandian", title: T("用 IDM 下载"), contexts: ["link", "video", "audio"] });
   // 抖音、小红书页面上任何地方右键都有，不用找视频元素
@@ -1115,7 +1348,11 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     try { await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }); } catch (_) {}
   }
 });
-chrome.runtime.onStartup.addListener(ping);
+chrome.runtime.onStartup.addListener(() => {
+  void restoreGitHubDownloadClickListeners().catch(() => {});
+  refreshBadge();
+  ping();
+});
 
 // 把浏览器里已经登录着的 PikPak 关联到 IDM（App 用 mypikpak.com/drive/#shandian-link 打开这个页面）。
 // 取走网页存的登录信息后删掉网页那份：同一份登录两边都刷新会互相作废，所以之后网页端会变成未登录

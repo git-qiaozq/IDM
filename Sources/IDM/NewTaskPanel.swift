@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+private final class DownloadConfirmationPanel: NSPanel {
+    var onUserClose: (() -> Void)?
+    override func close() {
+        if let onUserClose { onUserClose() } else { super.close() }
+    }
+}
+
 /// 新建任务确认框（参考迅雷）：浏览器、复制即弹、粘贴、拖入进来的链接都先到这里，
 /// 看清名字、大小、存哪、剩余空间，种子可以勾选文件，再开始下载。
 /// 「以后不再询问」后直接下载，偏好设置里可改回。
@@ -18,6 +25,22 @@ final class NewTaskPanels {
     /// （11-06 浏览器里别的扩展反复重试同一个下载，一次弹出几十个框）
     private var panelLinks: [ObjectIdentifier: [String]] = [:]
 
+    private var cancelledLinks: [String: Date] = [:]
+
+    func resetHandoffCancellation(for link: String) {
+        cancelledLinks.removeValue(forKey: DownloadStore.linkKey(link))
+    }
+
+    func handoffState(for link: String) -> String? {
+        let key = DownloadStore.linkKey(link)
+        if panels.contains(where: { panel in
+            panelLinks[ObjectIdentifier(panel)]?.contains(where: { DownloadStore.linkKey($0) == key }) == true
+        }) { return "pending" }
+        if let cancelled = cancelledLinks[key], Date().timeIntervalSince(cancelled) < 600 {
+            return "cancelled"
+        }
+        return nil
+    }
     /// 收掉所有确认框：重复链接时要把用户带回列表看那条任务，框还浮在上面就挡住了
     func dismissAll() {
         for p in panels { p.orderOut(nil) }
@@ -37,13 +60,20 @@ final class NewTaskPanels {
             return
         }
         let model = NewTaskModel(links: links, headers: headers, name: name, store: store, forceVideo: forceVideo, knownSize: knownSize)
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        let panel = DownloadConfirmationPanel(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         panelLinks[ObjectIdentifier(panel)] = links
+        cancelledLinks = cancelledLinks.filter { Date().timeIntervalSince($0.value) < 600 }
+        for link in links { cancelledLinks.removeValue(forKey: DownloadStore.linkKey(link)) }
         model.close = { [weak self, weak panel] in
             panel?.orderOut(nil)
             self?.panels.removeAll { $0 === panel }
             if let panel { self?.panelLinks[ObjectIdentifier(panel)] = nil }
         }
+        model.cancel = { [weak self, weak model] in
+            for link in links { self?.cancelledLinks[DownloadStore.linkKey(link)] = Date() }
+            model?.close()
+        }
+        panel.onUserClose = { [weak model] in model?.cancel() }
         let host = NSHostingView(rootView: NewTaskView(model: model))
         panel.contentView = host
         panel.title = L("新建下载任务")
@@ -72,6 +102,7 @@ final class NewTaskModel: ObservableObject {
     let kind: LinkKind?
     let forceVideo: Bool
     weak var store: DownloadStore?
+    var cancel: () -> Void = {}
     var close: () -> Void = {}
 
     @Published var title: String
@@ -214,9 +245,10 @@ final class NewTaskModel: ObservableObject {
             }
         }
         let rename = single && !isTorrent && title != (nameFromBrowser ?? "") && !title.isEmpty ? title : nameFromBrowser
+        let batch = links.count > 1 ? UUID() : nil
         for l in links {
             store.start(link: l, headers: headers, name: single ? rename : nil, dir: dir, forceVideo: forceVideo,
-                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig)
+                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig, batch: batch)
         }
         close()
     }
@@ -514,7 +546,7 @@ struct NewTaskView: View {
             Toggle("以后不再询问，直接下载", isOn: $model.dontAsk).toggleStyle(.checkbox).font(.system(size: 12.5))
             Spacer()
             // 取消用左上角关闭或 Esc；底部只留一个主按钮，和迅雷一样不让人犹豫点哪个
-            Button("取消") { model.close() }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
+            Button("取消") { model.cancel() }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
             Button { model.download() } label: {
                 Text("立即下载").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 140, height: 40)

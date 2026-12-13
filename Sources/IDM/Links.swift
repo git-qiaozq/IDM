@@ -38,6 +38,29 @@ enum LinkKind: Equatable {
         return path.count == 2 && path[0].lowercased() == "sph" && !path[1].isEmpty
     }
 
+    static func isFacebookFeed(_ raw: String) -> Bool {
+        guard let url = URLComponents(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased(), host == "facebook.com" || host.hasSuffix(".facebook.com")
+        else { return false }
+        return url.path.isEmpty || url.path == "/" || url.path == "/home.php"
+    }
+
+    static func facebookVideoID(_ raw: String) -> String? {
+        guard let url = URLComponents(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased(), host == "facebook.com" || host.hasSuffix(".facebook.com")
+        else { return nil }
+        let parts = url.path.lowercased().split(separator: "/")
+        let id: String?
+        if parts.count == 1 && ["watch", "video.php"].contains(parts[0]) {
+            let keys = (url.queryItems ?? []).filter { $0.name == "v" }
+            id = keys.count == 1 ? keys[0].value : nil
+        } else if (2...3).contains(parts.count), ["reel", "reels", "videos"].contains(parts[parts.count - 2]) {
+            id = String(parts[parts.count - 1])
+        } else { id = nil }
+        return id?.range(of: #"^[0-9]{1,24}$"#, options: .regularExpression) == nil ? nil : id
+    }
+
     private static func isFacebookVideo(host: String, path: [Substring], query: String?) -> Bool {
         if host == "fb.watch" || host.hasSuffix(".fb.watch") { return !path.isEmpty }
         guard host == "facebook.com" || host.hasSuffix(".facebook.com") else { return false }

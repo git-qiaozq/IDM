@@ -315,7 +315,21 @@ private struct DetailPane: View {
         // 提示条浮在内容上，不占位：占位的话出现和消失都会把下面整块顶上顶下（11-05 用户反馈）
         .overlay(alignment: .bottom) { Banners(store: store).padding(.horizontal, 24).padding(.bottom, 16) }   // 放底部：不挡速度区和工具栏（11-05 用户）
         .focusable().focusEffectDisabled()
-        .onKeyPress(keys: [.upArrow, .downArrow, .space, .return, .delete, .deleteForward, .escape]) { press in
+        .background(TaskListKeyCapture { command, repeated in
+            guard store.section != .trash else { return false }
+            switch command {
+            case .previous, .next:
+                return store.handleKey(command == .next ? .downArrow : .upArrow, shift: NSEvent.modifierFlags.contains(.shift))
+            case .remove:
+                guard !repeated else { return true }
+                let selected = store.visibleItems.filter { store.isSelected($0.id) }
+                if selected.count > 1 { RemovalConfirm.presentBatch(selected, store: store); return true }
+                return store.handleKey(.delete)
+            default: return false
+            }
+        })
+        .onKeyPress(keys: [.space, .return, .escape]) { press in
+            guard press.modifiers.isEmpty else { return .ignored }
             if press.key == .escape { store.clearSelection(); return .handled }
             return store.handleKey(press.key) ? .handled : .ignored
         }
@@ -1257,8 +1271,8 @@ struct TaskRow: View {
                     }
                     .padding(.top, 2)
                 } else {
-                    ProgressBar(value: item.cloudProgress.map { Double($0) / 100 } ?? item.progress, dim: item.status == .paused || item.isResolving || item.checking,
-                                busy: item.videoStage == .preparing || (item.status == .running && item.total == 0 && item.cloudProgress == nil && !item.isThunder),
+                    ProgressBar(value: item.rowProgressFraction, dim: item.status == .paused || item.isResolving || item.checking,
+                                busy: item.facebookRowIsWorking || item.videoStage == .preparing || (item.status == .running && item.total == 0 && item.cloudProgress == nil && !item.isThunder),
                                 finishing: item.videoStage == .merging || (item.videoStage == .converting && item.progress <= 0.05) || item.archiveProgress?.packing == true)
                         .padding(.top, 7)
                 }
@@ -1613,6 +1627,9 @@ private struct ItemMenu: View {
             }
             if item.isFailed {
                 Button("重试") { store.retry(item) }
+                if Diagnostics.failureMessage(for: item) != nil {
+                    Button("导出脱敏诊断…") { store.exportDiagnostics(for: item) }
+                }
             } else if item.canPause, item.isActive {
                 Button(item.status == .paused ? L("继续") : L("暂停")) { store.togglePause(item) }
             }
@@ -2075,13 +2092,24 @@ private struct NewDownloadSheet: View {
 private struct TrashPage: View {
     @ObservedObject var store: DownloadStore
     @State private var confirmClear = false
-    @State private var selectedID: String?
+    @State private var selection = TrashSelection()
+    @State private var confirmSelected = false
+    private var ordered: [String] { store.removedRecords.map(\.id) }
     @AppStorage("completedRowLayout") private var rowLayout = true
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("移除的任务保留在这里，可以重新下载或找到文件").font(.system(size: 14)).foregroundStyle(Theme.sub)
                 Spacer()
+                if selection.removableIDs(in: store.removedRecords).count > 1 {
+                    Button("删除所选记录") { confirmSelected = true }
+                        .alert(L("删除所选记录？"), isPresented: $confirmSelected) {
+                            Button("删除所选记录", role: .destructive) {
+                                store.deleteRecords(withIDs: Set(selection.removableIDs(in: store.removedRecords)))
+                            }
+                            Button("取消", role: .cancel) {}
+                        } message: { Text("已下载的文件不受影响。") }
+                }
                 if !store.removedRecords.isEmpty {
                     // 系统按钮的浅灰底在暖色背景上看不出来（10-29 用户反馈）：同「新建下载」的橙底白字，不另起红色系
                     Button { confirmClear = true } label: {
@@ -2102,12 +2130,13 @@ private struct TrashPage: View {
                 Text("回收站是空的").font(.system(size: 14)).foregroundStyle(Theme.sub)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 80)
             } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     if rowLayout {
                         let records = store.removedRecords
                         LazyVStack(spacing: 0) {
                             ForEach(Array(records.enumerated()), id: \.element.id) { idx, r in
-                                TrashRow(store: store, r: r, selectedID: $selectedID)
+                                TrashRow(store: store, r: r, selection: $selection).id(r.id)
                                 if idx < records.count - 1 {
                                     Rectangle()
                                         .fill(Theme.line.opacity(0.65))
@@ -2119,12 +2148,23 @@ private struct TrashPage: View {
                         }
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 196, maximum: 240), spacing: 18)], spacing: 18) {
-                            ForEach(store.removedRecords) { r in TrashCard(store: store, r: r, selectedID: $selectedID) }
+                            ForEach(store.removedRecords) { r in TrashCard(store: store, r: r, selection: $selection).id(r.id) }
                         }
                     }
                 }
+                .onChange(of: selection.cursor) {
+                    if let id = selection.cursor { proxy.scrollTo(id, anchor: .center) }
+                }
+                }
             }
         }
+        .onChange(of: ordered) { selection.retain(in: ordered) }
+        .background(TaskListKeyCapture { command, _ in
+            guard command == .previous || command == .next,
+                  let next = MainTaskKey.adjacent(in: ordered, selected: selection.cursor, forward: command == .next) else { return false }
+            selection.click(next, ordered: ordered, shift: NSEvent.modifierFlags.contains(.shift), command: false)
+            return true
+        })
     }
 }
 
@@ -2198,7 +2238,7 @@ private struct TrashFileIcon: View {
 private struct TrashRow: View {
     @ObservedObject var store: DownloadStore
     let r: DownloadStore.RemovedRecord
-    @Binding var selectedID: String?
+    @Binding var selection: TrashSelection
     @State private var hovering = false
     var body: some View {
         let exists = r.revealURL != nil
@@ -2232,10 +2272,13 @@ private struct TrashRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.tint.opacity(selectedID == r.id ? 0.12 : (hovering ? 0.04 : 0))))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.tint.opacity(selection.ids.contains(r.id) ? 0.12 : (hovering ? 0.04 : 0))))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { selectedID = r.id }
+        .onTapGesture {
+            let flags = NSEvent.modifierFlags
+            selection.click(r.id, ordered: store.removedRecords.map(\.id), shift: flags.contains(.shift), command: flags.contains(.command))
+        }
         .contextMenu {
             if !r.link.isEmpty { Button("重新下载") { store.redownload(r) } }
             if exists { Button("在访达中显示") { store.revealRemovedRecord(r) } }
@@ -2248,7 +2291,7 @@ private struct TrashRow: View {
 private struct TrashCard: View {
     @ObservedObject var store: DownloadStore
     let r: DownloadStore.RemovedRecord
-    @Binding var selectedID: String?
+    @Binding var selection: TrashSelection
     @State private var hovering = false
     var body: some View {
         let exists = r.revealURL != nil
@@ -2264,15 +2307,142 @@ private struct TrashCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.tint.opacity(selectedID == r.id ? 0.12 : (hovering ? 0.04 : 0))))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.tint.opacity(selection.ids.contains(r.id) ? 0.12 : (hovering ? 0.04 : 0))))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { selectedID = r.id }
+        .onTapGesture {
+            let flags = NSEvent.modifierFlags
+            selection.click(r.id, ordered: store.removedRecords.map(\.id), shift: flags.contains(.shift), command: flags.contains(.command))
+        }
         .contextMenu {
             if !r.link.isEmpty { Button("重新下载") { store.redownload(r) } }
             if exists { Button("在访达中显示") { store.revealRemovedRecord(r) } }
             Divider()
             Button("从回收站删除") { store.deleteRecord(r) }
         }
+    }
+}
+
+enum MainTaskKey: Equatable {
+    case sidebar, previous, next, activate, remove, selectAll, cancel
+
+    static let keys: Set<KeyEquivalent> = [.leftArrow, .space, .return, .escape, "a"]
+
+    static func resolve(_ key: KeyEquivalent, modifiers: EventModifiers) -> Self? {
+        if modifiers == .command {
+            if key == .delete { return .remove }
+            if key == "a" { return .selectAll }
+            return nil
+        }
+        guard modifiers.isEmpty else { return nil }
+        switch key {
+        case .leftArrow: return .sidebar
+        case .upArrow: return .previous
+        case .downArrow: return .next
+        case .space, .return: return .activate
+        case .escape: return .cancel
+        default: return nil
+        }
+    }
+
+    static func nativeCommand(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Self? {
+        let meaningful = flags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+        if keyCode == 51, meaningful == .command { return .remove }
+        return verticalArrow(keyCode: keyCode, flags: flags.subtracting(.shift)).map { $0 ? .next : .previous }
+    }
+
+    static func verticalArrow(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool? {
+        let meaningful = flags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.numericPad, .function, .capsLock])
+        guard meaningful.isEmpty else { return nil }
+        switch keyCode {
+        case 125: return true
+        case 126: return false
+        default: return nil
+        }
+    }
+
+    static func adjacent<ID: Equatable>(in ids: [ID], selected: ID?, forward: Bool) -> ID? {
+        guard !ids.isEmpty else { return nil }
+        let index = selected.flatMap { ids.firstIndex(of: $0) }
+        if forward { return ids[min((index ?? -1) + 1, ids.count - 1)] }
+        return ids[max((index ?? ids.count) - 1, 0)]
+    }
+}
+
+/// 原生 ScrollView 或表格会先消费键盘的上下键。只在自己的窗口里、
+/// 且上一次焦点操作明确进入任务列表时接住它，不打断搜索、编辑、箭头组合键或弹窗。
+private struct TaskListKeyCapture: NSViewRepresentable {
+    let act: (MainTaskKey, Bool) -> Bool
+
+    func makeNSView(context: Context) -> CaptureView { CaptureView() }
+    func updateNSView(_ view: CaptureView, context: Context) { view.act = act }
+    static func dismantleNSView(_ view: CaptureView, coordinator: ()) { view.stop() }
+
+    final class CaptureView: NSView {
+        var act: ((MainTaskKey, Bool) -> Bool)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let handled = MainActor.assumeIsolated {
+                    guard let self, let window = self.window, window.isKeyWindow,
+                          (event.window ?? NSApp.keyWindow) === window,
+                          window.attachedSheet == nil, NSApp.modalWindow == nil,
+                          !(window.firstResponder is NSTextView),
+                          !(window.firstResponder is NSControl),
+                          let command = MainTaskKey.nativeCommand(keyCode: event.keyCode, flags: event.modifierFlags),
+                          self.act?(command, event.isARepeat) == true
+                    else { return false }
+                    return true
+                }
+                return handled ? nil : event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+}
+
+struct TrashSelection: Equatable {
+    private(set) var ids: Set<String> = []
+    private(set) var cursor: String?
+    private var anchor: String?
+
+    mutating func pickOnly(_ id: String?) {
+        ids = id.map { [$0] } ?? []
+        cursor = id
+        anchor = id
+    }
+
+    mutating func click(_ id: String, ordered: [String], shift: Bool, command: Bool) {
+        guard let end = ordered.firstIndex(of: id) else { return }
+        if shift, let anchor, let start = ordered.firstIndex(of: anchor) {
+            let range = Set(ordered[min(start, end)...max(start, end)])
+            if command { ids.formUnion(range) } else { ids = range }
+            cursor = id
+        } else if command {
+            if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+            if ids.contains(id) { cursor = id; anchor = id }
+            else { cursor = ordered.first(where: ids.contains); anchor = cursor }
+        } else {
+            pickOnly(id)
+        }
+    }
+
+    func removableIDs(in records: [DownloadStore.RemovedRecord]) -> [String] {
+        records.filter { ids.contains($0.id) && $0.moveResult != .pending }.map(\.id)
+    }
+
+    mutating func retain(in ordered: [String]) {
+        ids.formIntersection(ordered)
+        if let cursor, !ids.contains(cursor) { self.cursor = ordered.first(where: ids.contains) }
+        if let anchor, !ids.contains(anchor) { self.anchor = cursor }
     }
 }
