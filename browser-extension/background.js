@@ -46,10 +46,10 @@ async function enabled() {
   return takeover;
 }
 
-// 浏览器的文字角标无法调小。仅在原图标右下角绘制 5 × 5 的暂停标记，按像素密度等比放大。
+// 浏览器的文字角标无法调小。开启侦测时在原图标右下角绘制绿色运行标识，按像素密度等比放大。
 async function setDetectionIcon(paused) {
   const icons = chrome.runtime.getManifest().action.default_icon;
-  if (!paused) return chrome.action.setIcon({ path: icons });
+  if (paused) return chrome.action.setIcon({ path: icons });
   const entries = await Promise.all(Object.entries(icons).map(async ([key, path]) => {
     const size = Number(key);
     const response = await fetch(chrome.runtime.getURL(path));
@@ -58,16 +58,19 @@ async function setDetectionIcon(paused) {
     ctx.drawImage(bitmap, 0, 0, size, size);
     bitmap.close();
     ctx.scale(size / 16, size / 16);
-    ctx.fillStyle = "#485568";
-    ctx.beginPath();
-    ctx.arc(13.5, 13.5, 2.5, 0, 2 * Math.PI);
-    ctx.fill();
+    // 白色外圈
     ctx.fillStyle = "#fff";
-    ctx.fillRect(12, 12, 1, 3);
-    ctx.fillRect(14, 12, 1, 3);
+    ctx.beginPath();
+    ctx.arc(13.5, 13.5, 2.8, 0, 2 * Math.PI);
+    ctx.fill();
+    // 绿色圆点
+    ctx.fillStyle = "#34C759";
+    ctx.beginPath();
+    ctx.arc(13.5, 13.5, 2.2, 0, 2 * Math.PI);
+    ctx.fill();
     return [key, ctx.getImageData(0, 0, size, size)];
   }));
-  if (videoDetection.paused) await chrome.action.setIcon({ imageData: Object.fromEntries(entries) });
+  if (!videoDetection.paused) await chrome.action.setIcon({ imageData: Object.fromEntries(entries) });
 }
 
 async function refreshBadge() {
@@ -75,8 +78,8 @@ async function refreshBadge() {
   const on = await enabled();
   const paused = videoDetection.paused;
   const title = paused
-    ? (on ? T("IDM：视频侦测已暂停") : T("IDM：视频侦测已暂停，接管下载已关闭"))
-    : (on ? T("IDM") : T("IDM：接管下载已关闭"));
+    ? (on ? T("IDM") : T("IDM：接管下载已关闭"))
+    : (on ? T("IDM：视频侦测已开启") : T("IDM：视频侦测已开启，接管下载已关闭"));
   await Promise.all([
     setDetectionIcon(paused).catch(error => console.warn("IDM toolbar icon", error)),
     chrome.action.setBadgeText({ text: paused || on ? "" : T("关") }),

@@ -4,6 +4,8 @@ const IDM_EN = {
   "IDM：接管下载已关闭": "IDM: download takeover is off",
   "IDM：视频侦测已暂停": "IDM: video detection paused",
   "IDM：视频侦测已暂停，接管下载已关闭": "IDM: video detection paused, download takeover off",
+  "IDM：视频侦测已开启": "IDM: video detection is on",
+  "IDM：视频侦测已开启，接管下载已关闭": "IDM: video detection is on, download takeover off",
   "视频侦测": "Video detection",
   "控制所有标签页的视频侦测。重启浏览器后自动开启。": "Controls video detection in all tabs. Turns back on when the browser restarts.",
   "已暂停所有标签页的视频侦测。重新开启会扫描当前页面。": "Video detection is paused in all tabs. Turn it back on to rescan this page.",
