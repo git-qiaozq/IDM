@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.1 · 2026-12-13（开发版）
+
+- In cloud drive share downloads, hover over a long file name to see its full title.
+
 ## 0.23.0 · 2026-12-13
 
 - On first launch, IDM imports your downloads, settings, and website list from Shandian Download. Existing download links still work.

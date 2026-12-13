@@ -204,6 +204,7 @@ private struct CloudPanTaskView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(model.preview.shareTitle)
             }
             .padding(.top, 12)
 
@@ -389,12 +390,14 @@ private struct CloudPanTaskView: View {
                     .font(.system(size: 13.5, weight: .medium))
                     .lineLimit(2)
                     .truncationMode(.middle)
+                    .help(item.name)
                 if let folder = item.relativeFolder, !folder.isEmpty {
                     Text(folder)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.head)
+                        .help(folder)
                 }
             }
             Spacer(minLength: 8)
@@ -633,6 +636,7 @@ private struct BaiduShareView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(first.absoluteString)
             }
 
             if let err = model.precheckError {
@@ -676,6 +680,7 @@ private struct BaiduShareView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .help(preview.title ?? L("分享内文件"))
                         Spacer()
                         if model.canSelectRange {
                             Text(String(format: L("已选 %d / %d 个文件 · %@"),
@@ -733,6 +738,7 @@ private struct BaiduShareView: View {
                                         .font(.system(size: 12))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
+                                        .help(item.relativePath)
                                     Spacer()
                                     Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
                                         .font(.system(size: 11.5))
