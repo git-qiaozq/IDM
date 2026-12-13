@@ -1,5 +1,14 @@
 # What's New
 
+## 0.22.107 · 2026-12-13（开发版）
+
+- Fixed an issue that prevented IDM from identifying videos in the updated X feed.
+
+## 0.22.106 · 2026-12-13（开发版）
+
+- Click the IDM icon on a video in your X feed to download it without opening the post or confirming a new task.
+- If IDM can’t identify the selected video, it shows a message to avoid downloading the wrong one.
+
 ## 0.22.105 · 2026-12-13（开发版）
 
 - Agent Tools is now available only in Settings. Its shortcut has been removed from the home screen.

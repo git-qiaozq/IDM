@@ -22,6 +22,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   };
   const hostName = location.hostname.toLowerCase();
   const isYouTube = !customPage && /(^|\.)youtube\.com$/.test(hostName);
+  const isX = !customPage && /(^|\.)(x|twitter)\.com$/.test(hostName);
   const isBilibiliLiveHome = /(^|\.)live\.bilibili\.com$/.test(hostName) && !/^\/(?:blanc\/)?\d+(?:\/|$)/.test(location.pathname);
   if (isBilibiliLiveHome) return false;
   const isStockSite = !customPage && /(^|\.)(vjshi|pixabay)\.com$/.test(hostName);
@@ -47,6 +48,11 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     button:disabled { cursor: default; }
     svg { display: block; width: 100%; height: 100%; pointer-events: none; }
     button:disabled .mark, .feedback { display: none; }
+    button[data-x-error]::after {
+      content: attr(aria-label); position: absolute; right: 0; top: 38px; width: max-content; max-width: 200px;
+      padding: 6px 10px; border-radius: 6px; background: #171717ed; color: white; font: 13px/1.4 system-ui;
+      pointer-events: none;
+    }
     button[data-state="busy"] .busy, button[data-state="done"] .done,
     button[data-state="fail"] .fail { display: inline; }
     @media (prefers-reduced-motion: no-preference) {
@@ -82,13 +88,14 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     </g>
   </svg></button>`;
   const button = root.querySelector("button");
-  function setState(state) {
+  function setState(state, xError = "") {
     button.dataset.state = state;
-    button.setAttribute("aria-label", words[state]);
+    if (xError) button.dataset.xError = "true"; else delete button.dataset.xError;
+    button.setAttribute("aria-label", xError || words[state]);
     button.disabled = state !== "idle";
   }
   setState("idle");
-  let video = null, hideTimer = 0, lastMove = 0;
+  let video = null, xTarget = null, hideTimer = 0, lastMove = 0;
   const controller = new AbortController();
   const signal = controller.signal;
   function remove() {
@@ -119,6 +126,62 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     const rawTitle = (titleEl?.getAttribute?.("title") || titleEl?.getAttribute?.("alt") || titleEl?.getAttribute?.("aria-label") || titleEl?.textContent || document.title || "")
       .replace(/\s+/g, " ").trim().slice(0, 80);
     return { src, title: rawTitle };
+  }
+
+  // 只认当前播放器的媒体链接或所属帖子的时间链接。正文、引用帖和其他卡片里的链接不能混用。
+  function xVideoURL(v) {
+    if (!v?.isConnected || !v.closest) return null;
+    function parse(href) {
+      if (!href) return null;
+      let u;
+      try { u = new URL(href, location.href); } catch { return null; }
+      if (u.protocol !== "https:" || u.username || u.password || u.port || !/(^|\.)(x|twitter)\.com$/i.test(u.hostname)) return null;
+      const m = u.pathname.match(/^\/([a-z0-9_]{1,15}|i\/web)\/status(?:es)?\/([1-9]\d{0,19})(?:\/(video|photo)\/([1-9]\d{0,2}))?\/?$/i);
+      if (!m) return null;
+      const handle = m[1] === "i/web" ? "i" : m[1];
+      return { url: "https://x.com/" + handle + "/status/" + m[2], id: m[2], kind: m[3], index: Number(m[4]) };
+    }
+    function postOf(node) {
+      for (let el = node; el; el = el.parentElement) {
+        // 新版的正文 article 只负责布局，帖子链接在它外面的同级位置。
+        if (el.matches('article[role="none"]') && el.parentElement?.matches('[role="article"]')) return el.parentElement;
+        if (el.matches('article, [role="article"], [data-testid="tweet"], [data-testid="quoteTweet"]')) return el;
+        // 引用帖有时是独立的可点击卡片，没有嵌套 article。
+        if (el.matches('div[role="link"]') && el.querySelector('time, [id$="-time"], [data-testid="User-Name"], [data-testid="tweetText"]')) return el;
+      }
+      return null;
+    }
+    const direct = parse(v.closest("a[href]")?.href);
+    if (direct?.kind === "video") return direct.url + "/video/" + direct.index;
+    const dialog = v.closest('[role="dialog"]');
+    if (dialog && dialog.querySelectorAll("video").length === 1) {
+      const opened = parse(location.href);
+      if (opened?.kind === "video") return opened.url + "/video/" + opened.index;
+    }
+    const post = postOf(v);
+    if (!post) return null;
+    const belongs = el => postOf(el) === post && !el.closest('[data-testid="tweetText"], [id$="-text"]');
+    // 新版的时间直接写在链接上。若卡片链接和时间链接同时存在，要求它们指向同一帖。
+    const links = post.querySelectorAll('a[href] time, a[href][id$="-time"], :scope > a[href][aria-hidden="true"]');
+    const statuses = [...links].filter(belongs).map(el => parse(el.closest("a[href]").href));
+    const status = statuses[0];
+    if (!status || statuses.some(s => s?.id !== status.id)) return null;
+
+    // X 与下载组件都按全部媒体从 1 编号，图片和未播放的占位卡片也占一个序号。
+    const slots = [];
+    const mediaSelector = 'video, [data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="tweetPhoto"], '
+      + '[id$="-attachments"] [role="group"][data-press-control][aria-label], a[href*="/photo/"] img';
+    for (const el of post.querySelectorAll(mediaSelector)) {
+      if (!belongs(el) || slots.some(slot => slot.contains(el))) continue;
+      slots.push(el);
+    }
+    const index = slots.findIndex(el => el.contains(v));
+    if (index < 0 || slots[index].querySelectorAll("video").length > 1) return null;
+    for (const [i, slot] of slots.entries()) {
+      const media = parse(slot.closest("a[href]")?.href);
+      if (media?.kind && (media.id !== status.id || media.index !== i + 1)) return null;
+    }
+    return status.url + "/video/" + (index + 1);
   }
 
   function largeVideoAt(x, y) {
@@ -210,7 +273,12 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     if (!enteringPlayer && now - lastMove < 120) return;
     lastMove = now;
     const found = largeVideoAt(e.clientX, e.clientY);
-    if (found) { clearTimeout(hideTimer); video = found; place(); } else if (video) hide(false);
+    if (found) {
+      clearTimeout(hideTimer);
+      if (isX && (found !== video || !xTarget)) xTarget = xVideoURL(found);
+      video = found;
+      place();
+    } else if (video) hide(false);
   }, { capture: true, passive: true, signal });
   addEventListener("scroll", () => { if (video) place(); }, { capture: true, passive: true, signal });
   addEventListener("resize", () => { if (video) place(); }, { passive: true, signal });
@@ -219,12 +287,22 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
 
   button.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (button.disabled) return;
+    if (button.disabled || (isX && !e.isTrusted)) return;
     setState("busy");
     let ok = false;
+    let xError = "";
     try {
       const card = isStockSite && video ? stockCardInfo(video) : null;
-      if (card) {
+      if (isX && !location.pathname.startsWith("/i/broadcasts/")) {
+        // 点击时再核对一次，避免滚动后复用的播放器已经换帖。失败时绝不退回整页抓取。
+        const url = xVideoURL(video);
+        if (!url || url !== xTarget) {
+          xError = zh ? "无法确定这条视频，请打开原帖重试" : "Couldn’t identify this video. Try opening the original post.";
+          xTarget = null;
+        } else {
+          ok = (await chrome.runtime.sendMessage({ type: "downloadXVideo", url }))?.ok === true;
+        }
+      } else if (card) {
         ok = (await chrome.runtime.sendMessage({
           type: "downloadMedia",
           item: { url: card.src, kind: "视频", ext: "mp4", title: card.title, referrer: location.href }
@@ -233,7 +311,8 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         ok = (await chrome.runtime.sendMessage({ type: "downloadPage", requireVideo: false, customPage }))?.ok === true;
       }
     } catch (_) {}
-    setState(ok ? "done" : "fail");
+    if (isX && !ok && !xError) xError = zh ? "未能添加，请检查 IDM 是否已启动" : "Couldn’t add the video. Check that IDM is running.";
+    setState(ok ? "done" : "fail", xError);
     setTimeout(() => { setState("idle"); if (!video) hide(true); }, ok ? 2500 : 4000);
   });
   return true;

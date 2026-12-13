@@ -94,6 +94,17 @@ test('扩展重载与启动时恢复后台 YouTube，跳过丢弃的页面和相
   assert.equal(h.requests(), 0);
 });
 
+test('更新后直接补载已打开的 X 信息流，无需刷新标签页或读取本地名单', async () => {
+  const h = setup();
+  h.tab.url = 'https://x.com/home';
+  h.page.location = new URL(h.tab.url);
+  h.chrome.tabs.query = async query => query.url?.includes('*://*.x.com/*') ? [h.tab] : [];
+  await h.chrome.runtime.onInstalled.fire({ reason: 'update' });
+  assert.deepEqual(h.attempts, [{ tabId: 7, args: ['x.com', false] }]);
+  assert.equal(h.listenerCount('mousemove'), 1);
+  assert.equal(h.requests(), 0);
+});
+
 test('切换视频后恢复图标，播放器换源和重复注入不需要再移动鼠标', async () => {
   const h = setup();
   h.tab.active = true;

@@ -770,7 +770,17 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   await sendToApp(url, info.pageUrl, undefined, tab?.id);
 });
 
-// 弹出面板发来的请求
+// 悬浮按钮已经选定具体视频。只允许 X 顶层页面发送，不能再扫描整个标签页或取最近的网络记录。
+async function downloadXVideo(url, sender) {
+  if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || typeof url !== "string"
+      || !/^https:\/\/x\.com\/[a-zA-Z0-9_]{1,15}\/status\/[1-9]\d{0,19}\/video\/[1-9]\d{0,2}$/.test(url)) return false;
+  const source = new URL(sender.url);
+  if (source.protocol !== "https:" || source.port || source.username || source.password
+      || !/(^|\.)(x|twitter)\.com$/i.test(source.hostname) || source.origin !== new URL(sender.tab.url).origin) return false;
+  return sendToApp(url, url, undefined, sender.tab.id, "xVideoButton");
+}
+
+// 弹出面板和网页悬浮按钮发来的请求
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.type === "downloadLinkClick") {
     rememberDownloadClick(msg, _sender);
@@ -814,6 +824,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       reply({ custom });
       if (custom) await customButtons.refresh(tab);
     }).catch(() => reply({ custom: false }));
+    return true;
+  }
+  if (msg.type === "downloadXVideo") {
+    downloadXVideo(msg.url, _sender).then(ok => reply({ ok }), () => reply({ ok: false }));
     return true;
   }
   if (msg.type === "downloadPage") {

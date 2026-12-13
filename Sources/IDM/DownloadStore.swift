@@ -1479,6 +1479,16 @@ final class DownloadStore: ObservableObject {
         return true
     }
 
+    /// 信息流点击不弹窗或抢焦点。重复点击沿用原任务，失败后使用这次点击的浏览器会话重试。
+    func startXButtonVideo(_ link: String, headers: [String: String]) {
+        let key = Self.linkKey(link)
+        if let existing = items.first(where: { $0.linkKey == key }) {
+            if case .failed = existing.status { retry(existing, videoHeaders: headers); return }
+            if existing.isActive || !existing.fileGone { return }
+        }
+        start(link: link, headers: headers, showWindow: false)
+    }
+
     /// idm://add 带 confirm=0：不弹确认框，按默认规则直接下
     func startWithoutAsking(_ links: [String]) {
         let downloads = handleFeishuDocuments(in: handleCloudPanShares(in: handleBaiduShares(in: handleWeChatShares(in: links))))
@@ -3271,7 +3281,7 @@ final class DownloadStore: ObservableObject {
         if let data = try? JSONEncoder().encode(videoJobs) { try? PrivateFile.write(data, to: videosFile) }
     }
 
-    func retry(_ item: Item) {
+    func retry(_ item: Item, videoHeaders: [String: String] = [:]) {
         if LinkKind.baiduShareURL(item.link) != nil || LinkKind.quarkShareURL(item.link) != nil || LinkKind.alipanShareURL(item.link) != nil {
             request([item.link]); return
         }
@@ -3290,7 +3300,7 @@ final class DownloadStore: ObservableObject {
             videoJobs[i].downloaded = 0; videoJobs[i].total = 0; videoJobs[i].speed = 0
             let dir = videoJobs[i].outputDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Folders.videos
             saveVideos(); rebuild()
-            videoRunner.start(videoJobs[i], into: dir) { [weak self] updated in
+            videoRunner.start(videoJobs[i], into: dir, headers: videoHeaders) { [weak self] updated in
                 Task { @MainActor in self?.updateVideo(updated) }
             }
         case .engine(let id):

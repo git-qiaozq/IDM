@@ -32,6 +32,13 @@ final class Gateway: @unchecked Sendable {
               [.http, .torrentFile].contains(LinkKind.of(raw)) else { return false }
         return true
     }
+
+    /// 仅完整版的 X 悬浮按钮可跳过本次确认。只接受已定位到具体媒体的规范地址。
+    static func allowsXVideoButton(origin: String?, path: String, url: String) -> Bool {
+        origin == extensionOrigin && path == "/extension/add"
+            && url.wholeMatch(of: #/https://x\.com/[A-Za-z0-9_]{1,15}/status/[1-9][0-9]{0,19}/video/[1-9][0-9]{0,2}/#) != nil
+    }
+
     private var listener: NWListener?
     private weak var store: DownloadStore?
     private let token: String
@@ -298,6 +305,17 @@ final class Gateway: @unchecked Sendable {
             return (200, json(["ok": true, "state": state]))
         }
         let headers = obj["headers"] as? [String: String] ?? [:]
+        if obj["mediaType"] as? String == "xVideoButton" {
+            guard Self.allowsXVideoButton(origin: r.headers["origin"], path: r.path, url: url) else {
+                return (400, json(["ok": false]))
+            }
+            let accepted = await MainActor.run {
+                guard let store else { return false }
+                store.startXButtonVideo(url, headers: headers)
+                return true
+            }
+            return (accepted ? 200 : 503, json(["ok": accepted]))
+        }
         if let cookies = obj["cookies"] as? [[String: Any]] { SiteCookies.save(cookies, for: url) }   // 抖音、小红书的登录信息
         // 弹窗打开后名单可能已被删除。避免把已失效的页面下载成 HTML。
         if obj["mediaType"] as? String == "customPage", !CustomVideoSites.isPage(url) {
