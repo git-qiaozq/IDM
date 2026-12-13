@@ -92,15 +92,20 @@ enum VerifiedYtDlp {
     static func treeDigest(_ directory: URL) -> String? {
         let fm = FileManager.default
         var failed = false
-        guard MediaToolIntegrity.directory(directory),
-              MediaToolIntegrity.directory(directory.appendingPathComponent("_internal")),
+        // macOS 枚举时会把 /var 等父目录展开成真实路径，先统一根路径。
+        // 目标目录自身仍须为真实目录，不能借此放行符号链接。
+        guard MediaToolIntegrity.directory(directory), let resolved = realpath(directory.path, nil) else { return nil }
+        defer { free(resolved) }
+        let prefix = String(cString: resolved) + "/"
+        guard MediaToolIntegrity.directory(directory.appendingPathComponent("_internal")),
               fm.isExecutableFile(atPath: directory.appendingPathComponent("yt-dlp_macos").path),
               let entries = fm.enumerator(at: directory, includingPropertiesForKeys: nil,
                                           errorHandler: { _, _ in failed = true; return false }) else { return nil }
         var rows = [String](), bytes: Int64 = 0
         for case let file as URL in entries {
             if MediaToolIntegrity.directory(file) { continue }
-            let key = String(file.path.dropFirst(directory.path.count + 1))
+            guard file.path.hasPrefix(prefix) else { return nil }
+            let key = String(file.path.dropFirst(prefix.count))
             guard (key == "yt-dlp_macos" || key.hasPrefix("_internal/")),
                   !key.contains(where: \.isNewline), let stamp = MediaToolIntegrity.Stamp(file),
                   stamp.size <= 350 * 1024 * 1024 - bytes, rows.count < 4096,

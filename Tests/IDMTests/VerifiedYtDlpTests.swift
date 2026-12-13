@@ -3,6 +3,25 @@ import Testing
 @testable import IDM
 
 struct VerifiedYtDlpTests {
+    @Test func digestAcceptsAliasedParentButRejectsLinkedContents() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let directory = root.appendingPathComponent("real/tool", isDirectory: true)
+        let lib = directory.appendingPathComponent("_internal/lib")
+        try fm.createDirectory(at: lib.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("library".utf8).write(to: lib)
+        let exe = directory.appendingPathComponent("yt-dlp_macos")
+        try Data("test".utf8).write(to: exe)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: exe.path)
+        let alias = root.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: directory.deletingLastPathComponent())
+        let digest = try #require(VerifiedYtDlp.treeDigest(directory))
+        #expect(VerifiedYtDlp.treeDigest(alias.appendingPathComponent("tool")) == digest)
+        try fm.createSymbolicLink(at: directory.appendingPathComponent("_internal/link"), withDestinationURL: lib)
+        #expect(VerifiedYtDlp.treeDigest(directory) == nil)
+    }
+
     @Test func tagAndChecksumAreBoundToTheAsset() {
         let sha = String(repeating: "a", count: 64)
         let artifact = VerifiedYtDlp.Artifact(tag: "2026.12.12", sha: sha, size: 20)
