@@ -1211,13 +1211,19 @@ struct TaskRow: View {
                                 || m.contains("授权已失效")
                                 || m.contains("重新授权")
                                 || m.contains("完成 bdpan")
+                                || m.contains("尚未登录")
+                                || m.contains("请先登录")
                                 || m.contains("未登录")
                             if needsBaiduSetup {
-                                Button("安装与授权说明") { NSWorkspace.shared.open(BaiduDownloads.setupURL) }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.tint)
-                                    .fixedSize()
+                                Button(BaiduDownloads.executable == nil ? L("安装并登录") : L("登录账号")) {
+                                    BaiduLoginWindow.present { ok in
+                                        if ok { store.retry(item) }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.tint)
+                                .fixedSize()
                             } else {
                                 SettingsLink {
                                     Text("打开设置")

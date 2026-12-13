@@ -4,6 +4,11 @@
 
 - Clarified how to pause and resume video downloads. Hover over a video and click the button on the right to pause or resume it. Pause All and Resume All at the top of the window also work for videos.
 
+## 0.22.108 · 2026-12-13（开发版）
+
+- Install the official Baidu Netdisk tool and sign in, switch accounts, or sign out right from the Cloud Drives tab in Settings.
+- When you paste a Baidu Netdisk share link before signing in, IDM opens the sign-in window and continues your download automatically afterward.
+
 ## 0.22.107 · 2026-12-13（开发版）
 
 - Fixed an issue that prevented IDM from identifying videos in the updated X feed.

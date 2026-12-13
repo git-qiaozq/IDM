@@ -459,7 +459,7 @@ final class BaiduSharePanels {
 @MainActor
 private final class BaiduShareModel: ObservableObject {
     let shares: [URL]
-    let executable: URL
+    private(set) var executable: URL
     let store: DownloadStore
     @Published var passcode: String
     @Published var directory: URL
@@ -468,6 +468,7 @@ private final class BaiduShareModel: ObservableObject {
     @Published var preview: BaiduDownloads.SharePreview?
     @Published var selectedFileIDs: Set<String> = []
     @Published var precheckError: String?
+    @Published var precheckNeedsAuth = false
     var close: (() -> Void)?
     private var checkGeneration = 0
 
@@ -531,6 +532,7 @@ private final class BaiduShareModel: ObservableObject {
         let target = code.isEmpty ? first : LinkKind.withSharePasscode(first, passcode: code)
         checking = true
         precheckError = nil
+        precheckNeedsAuth = false
         preview = nil
         selectedFileIDs = []
         Task { [weak self] in
@@ -548,9 +550,22 @@ private final class BaiduShareModel: ObservableObject {
             } catch {
                 guard self.checkGeneration == gen else { return }
                 self.checking = false
-                self.precheckError = error.localizedDescription
+                let nsErr = error as NSError
+                let msg = error.localizedDescription
+                self.precheckError = msg
+                self.precheckNeedsAuth = nsErr.code == 2
+                    || msg.contains("尚未登录")
+                    || msg.contains("请先登录")
+                    || msg.contains("授权已失效")
             }
         }
+    }
+
+    func reloadAfterAuth() {
+        if let fresh = BaiduDownloads.executable {
+            executable = fresh
+        }
+        recheckShare()
     }
 
     func pickDirectory() {
@@ -640,13 +655,25 @@ private struct BaiduShareView: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(Theme.failed)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("如提取码刚修改，请在下方更正后点「重新检查」。")
+                        Text(model.precheckNeedsAuth
+                             ? L("完成百度账号登录授权后，会自动重新加载分享文件清单。")
+                             : L("如提取码刚修改，请在下方更正后点「重新检查」。"))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Button("重新检查") { model.recheckShare() }
+                    if model.precheckNeedsAuth {
+                        Button(L("登录账号")) {
+                            BaiduLoginWindow.present { ok in
+                                if ok { model.reloadAfterAuth() }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
                         .controlSize(.regular)
+                    } else {
+                        Button("重新检查") { model.recheckShare() }
+                            .controlSize(.regular)
+                    }
                 }
                 .padding(11)
                 .background(Theme.failed.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))

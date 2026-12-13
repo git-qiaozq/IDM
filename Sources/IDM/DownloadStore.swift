@@ -1515,20 +1515,30 @@ final class DownloadStore: ObservableObject {
         }
         guard !shares.isEmpty else { return downloads }
         if let executable = BaiduDownloads.executable {
+            if BaiduDownloads.cachedAccountStatus?.authorized == false {
+                BaiduLoginWindow.present { [weak self] ok in
+                    guard ok, let self, let exe = BaiduDownloads.executable else { return }
+                    BaiduSharePanels.shared.present(shares: shares, executable: exe, store: self)
+                }
+                return downloads
+            }
             BaiduSharePanels.shared.present(shares: shares, executable: executable, store: self)
             return downloads
         }
         let alert = NSAlert()
         alert.messageText = L("检测到百度网盘分享链接")
-        alert.informativeText = L("用 IDM 下载需要先安装百度官方 bdpan 工具并授权百度账号。也可以在百度网盘分享页选择文件下载。")
+        alert.informativeText = L("用 IDM 直接下载需要先安装百度官方 bdpan 组件并授权登录百度账号，也可以在百度网盘分享页选择文件下载。")
+        alert.addButton(withTitle: L("安装并登录"))
         alert.addButton(withTitle: L("打开百度网盘分享页"))
-        alert.addButton(withTitle: L("安装与授权说明"))
         alert.addButton(withTitle: L("取消"))
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
-        if response == .alertSecondButtonReturn {
-            NSWorkspace.shared.open(BaiduDownloads.setupURL)
-        } else if response == .alertFirstButtonReturn {
+        if response == .alertFirstButtonReturn {
+            BaiduLoginWindow.present { [weak self] ok in
+                guard ok, let self, let exe = BaiduDownloads.executable else { return }
+                BaiduSharePanels.shared.present(shares: shares, executable: exe, store: self)
+            }
+        } else if response == .alertSecondButtonReturn {
             for share in shares { NSWorkspace.shared.open(share) }
         }
         return downloads

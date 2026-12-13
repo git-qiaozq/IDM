@@ -27,13 +27,66 @@ final class BaiduDownloads {
         let truncated: Bool
     }
 
+    static let accountDidChangeNotification = Notification.Name("IDMBaiduAccountDidChange")
     @MainActor static var cachedAccountStatus: AccountStatus?
 
-    struct AccountStatus: Sendable {
+    @MainActor static func updateCachedAccountStatus(_ status: AccountStatus?) {
+        cachedAccountStatus = status
+        NotificationCenter.default.post(name: accountDidChangeNotification, object: nil)
+    }
+
+    struct AccountStatus: Sendable, Equatable {
         let version: String?
         let authorized: Bool
+        let needsLogin: Bool
+        let needsUpgrade: Bool
         let freeBytes: Int64?
         let message: String
+
+        init(version: String?, authorized: Bool, needsLogin: Bool = false, needsUpgrade: Bool = false,
+             freeBytes: Int64?, message: String) {
+            self.version = version
+            self.authorized = authorized
+            self.needsLogin = needsLogin
+            self.needsUpgrade = needsUpgrade
+            self.freeBytes = freeBytes
+            self.message = message
+        }
+    }
+
+    enum LoginStepResult: Sendable, Equatable {
+        case authenticated(message: String?)
+        case authorizationRequired(authURL: URL, message: String?)
+        case confirmationRequired(message: String?)
+        case upgradeRequired(message: String?)
+        case failed(message: String)
+    }
+
+    enum InstallError: LocalizedError, Sendable {
+        case unsupportedPlatform(String)
+        case downloadFailed
+        case checksumMismatch
+        case installerExecutionFailed(String?)
+        case binaryUnavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .unsupportedPlatform:
+                L("当前芯片架构暂不支持自动安装官方 bdpan 组件。")
+            case .downloadFailed:
+                L("下载百度官方 bdpan 安装器失败，请检查网络连接后重试。")
+            case .checksumMismatch:
+                L("官方 bdpan 安装器完整性校验未通过，已中止安装。")
+            case .installerExecutionFailed(let detail):
+                if let detail, !detail.isEmpty {
+                    String(format: L("安装官方 bdpan 组件失败：%@"), detail)
+                } else {
+                    L("安装官方 bdpan 组件失败，请稍后重试。")
+                }
+            case .binaryUnavailable:
+                L("安装完成后未检测到可用的新版 bdpan 组件（需 3.9.0 或以上）。")
+            }
+        }
     }
 
     private struct Record: Codable {
@@ -69,7 +122,7 @@ final class BaiduDownloads {
     }
 
     private enum Failure: String, Codable {
-        case expiredShare, unavailableShare, ownShare, wrongPasscode, downloadFailed, recoveryUnavailable
+        case expiredShare, unavailableShare, ownShare, wrongPasscode, unauthorized, downloadFailed, recoveryUnavailable
 
         var message: String {
             switch self {
@@ -77,6 +130,7 @@ final class BaiduDownloads {
             case .unavailableShare: L("百度网盘报告分享链接异常，请打开分享页确认。")
             case .ownShare: L("百度网盘不允许转存自己分享的文件。请从网盘中的原文件下载。")
             case .wrongPasscode: L("百度网盘提取码错误，请核对提取码后重试。")
+            case .unauthorized: L("百度网盘尚未登录或授权已失效，请先登录百度账号。")
             case .downloadFailed: L("百度网盘下载未完成。请检查 bdpan 授权、转存空间和分享有效期。")
             case .recoveryUnavailable: L("暂时无法核对网盘转存，已保留本地临时文件。请检查百度网盘授权后重试。")
             }
@@ -108,8 +162,11 @@ final class BaiduDownloads {
         }
 
         var failure: Failure? {
-            if (data?.status ?? status) == "submitted" { return .downloadFailed }
+            let stepStatus = data?.status ?? status
+            if stepStatus == "submitted" { return .downloadFailed }
+            if stepStatus == "confirmation_required" || stepStatus == "authorization_required" { return .unauthorized }
             guard code != 0 else { return nil }
+            if code == 2 || error?.contains("--auth-confirmed") == true || error?.contains("尚未登录") == true { return .unauthorized }
             if error?.contains("errno=13002") == true || error?.contains("已过期") == true || error?.contains("已失效") == true { return .expiredShare }
             if error?.contains("errno=13001") == true || error?.contains("不存在") == true { return .unavailableShare }
             if error?.contains("errno=13045") == true || error?.contains("自己分享") == true { return .ownShare }
@@ -875,12 +932,13 @@ final class BaiduDownloads {
         return chosen.joined(separator: " · ")
     }
 
-    private nonisolated static func runSync(_ executable: URL, _ arguments: [String], timeout: TimeInterval = 12) -> (stdout: Data?, stderr: Data?, status: Int32)? {
+    private nonisolated static func runSync(_ executable: URL, _ arguments: [String], currentDirectory: URL? = nil, timeout: TimeInterval = 12) -> (stdout: Data?, stderr: Data?, status: Int32)? {
         let process = Process()
         let outPipe = Pipe()
         let errPipe = Pipe()
         process.executableURL = executable
         process.arguments = arguments
+        if let currentDirectory { process.currentDirectoryURL = currentDirectory }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = outPipe
         process.standardError = errPipe
@@ -924,10 +982,11 @@ final class BaiduDownloads {
                 guard let res = runSync(executable, args, timeout: 15) else {
                     throw NSError(domain: "BaiduDownloads", code: -1, userInfo: [NSLocalizedDescriptionKey: L("无法运行 bdpan 检查分享链接")])
                 }
-                if let stdout = res.stdout, let resp = try? JSONDecoder().decode(CLIResponse.self, from: stdout), resp.code != 0 {
+                let jsonOut = res.stdout.flatMap { extractJSONObject(from: $0) ?? $0 }
+                if let jsonOut, let resp = try? JSONDecoder().decode(CLIResponse.self, from: jsonOut), resp.code != 0 {
                     throw NSError(domain: "BaiduDownloads", code: resp.code, userInfo: [NSLocalizedDescriptionKey: resp.readableError ?? L("百度网盘分享链接检查失败")])
                 }
-                guard let stdout = res.stdout, let listing = try? JSONDecoder().decode(ShareListing.self, from: stdout) else {
+                guard let jsonOut, let listing = try? JSONDecoder().decode(ShareListing.self, from: jsonOut) else {
                     let errMsg = meaningfulErrorText(from: res.stderr) ?? meaningfulErrorText(from: res.stdout)
                     let cliMsg = errMsg.flatMap { CLIResponse(code: Int(res.status), error: $0).readableError }
                     throw NSError(domain: "BaiduDownloads", code: Int(res.status), userInfo: [NSLocalizedDescriptionKey: cliMsg ?? L("无法解析百度网盘分享内容，请核对链接与提取码")])
@@ -962,30 +1021,331 @@ final class BaiduDownloads {
         }.value
     }
 
+    nonisolated static let installerVersion = "3.8.4"
+    nonisolated static let minUnifiedAuthVersion = "3.9.0"
+    nonisolated static let officialSkillName = "baidu-drive"
+    nonisolated static let officialSkillVersion = "v1.7.8"
+
+    nonisolated static func installerChecksum(for platformKey: String) -> String? {
+        switch platformKey {
+        case "darwin-arm64": "a0c395a83f9abc8f1423c30b21dfae73819376f7b1822d3bd4d3de62392c4c0c"
+        case "darwin-amd64": "cc6b10d4afea9baad77c68dadea6b9e4ecd7f8815cf364ebe6be0e51648e4623"
+        default: nil
+        }
+    }
+
+    nonisolated static var currentPlatformKey: String {
+        #if arch(arm64)
+        "darwin-arm64"
+        #else
+        "darwin-amd64"
+        #endif
+    }
+
+    nonisolated static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func verifyInstallerChecksum(fileURL: URL, platformKey: String) -> Bool {
+        guard let expected = installerChecksum(for: platformKey),
+              let handle = try? FileHandle(forReadingFrom: fileURL) else { return false }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        do {
+            while let chunk = try handle.read(upToCount: 256 * 1024), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+        } catch {
+            return false
+        }
+        let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return actual == expected.lowercased()
+    }
+
+    nonisolated static func parseVersion(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let firstLine = raw.components(separatedBy: CharacterSet.newlines).first ?? raw
+        let beforePipe = firstLine.components(separatedBy: "|").first ?? firstLine
+        let cleaned = beforePipe
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "bdpan ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        if let range = cleaned.range(of: #"\d+\.\d+\.\d+"#, options: .regularExpression) {
+            return String(cleaned[range])
+        }
+        return cleaned
+    }
+
+    nonisolated static func meetsUnifiedAuthVersion(_ version: String?) -> Bool {
+        guard let version,
+              let range = version.range(of: #"\d+\.\d+\.\d+"#, options: .regularExpression) else { return false }
+        let parts = version[range].split(separator: ".").compactMap { Int($0) }
+        guard parts.count >= 2 else { return false }
+        return parts[0] > 3 || (parts[0] == 3 && parts[1] >= 9)
+    }
+
+    nonisolated static func isTrustedAuthURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased() else { return false }
+        return host == "pan.baidu.com" || host.hasSuffix(".baidu.com")
+    }
+
+    private nonisolated static func sanitizedSingleLineError(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let stripped = raw
+            .replacingOccurrences(of: #"https?://[^\s]+"#, with: "", options: .regularExpression)
+            .components(separatedBy: CharacterSet.newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.contains("--auth-confirmed") }
+        guard let first = stripped.first else { return nil }
+        return String(first.prefix(120))
+    }
+
+    nonisolated static func parseLoginResponse(stdout: Data?, stderr: Data?, exitCode: Int32) -> LoginStepResult {
+        struct LoginEnvelope: Decodable {
+            struct Payload: Decodable {
+                let status: String?
+                let message: String?
+                let auth_url: String?
+            }
+            let code: Int?
+            let data: Payload?
+            let error: String?
+        }
+
+        let jsonData = stdout.flatMap { extractJSONObject(from: $0) ?? $0 }
+        if let jsonData, let env = try? JSONDecoder().decode(LoginEnvelope.self, from: jsonData) {
+            let status = env.data?.status
+            if exitCode == 0, env.code == 0, status == "authenticated" {
+                return .authenticated(message: env.data?.message)
+            }
+            if status == "authorization_required" {
+                if let rawURL = env.data?.auth_url,
+                   let url = URL(string: rawURL),
+                   isTrustedAuthURL(url) {
+                    return .authorizationRequired(authURL: url, message: env.data?.message)
+                }
+                return .failed(message: L("百度网盘返回的授权地址无效，请稍后重试。"))
+            }
+            if status == "confirmation_required" {
+                return .confirmationRequired(message: env.data?.message)
+            }
+            if status == "upgrade_required" {
+                return .upgradeRequired(message: sanitizedSingleLineError(env.data?.message ?? env.error))
+            }
+            let msg = sanitizedSingleLineError(env.data?.message ?? env.error)
+                ?? L("暂时无法检查百度网盘授权，请稍后重试。")
+            return .failed(message: msg)
+        }
+        let fallback = meaningfulErrorText(from: stderr)
+            ?? meaningfulErrorText(from: stdout)
+            ?? L("暂时无法连接百度网盘授权服务，请稍后重试。")
+        return .failed(message: fallback)
+    }
+
+    nonisolated static func supportsUnifiedLogin(executable: URL) -> Bool {
+        let verRes = runSync(executable, ["--version"], timeout: 5)
+        let ver = parseVersion(verRes?.stdout.flatMap { String(data: $0, encoding: .utf8) })
+        guard meetsUnifiedAuthVersion(ver),
+              let helpRes = runSync(executable, ["login", "--help", "--no-check-update"], timeout: 5),
+              let helpText = helpRes.stdout.flatMap({ String(data: $0, encoding: .utf8) }) else {
+            return false
+        }
+        return helpText.contains("--auth-confirmed") && helpText.contains("--auth-flow")
+    }
+
+    nonisolated static func startLogin(executable: URL, confirmed: Bool) async -> LoginStepResult {
+        await Task.detached(priority: .userInitiated) {
+            guard supportsUnifiedLogin(executable: executable) else {
+                return .upgradeRequired(message: L("当前 bdpan 组件版本过旧，需要升级至 3.9.0 或以上。"))
+            }
+            var args = [
+                "login", "--json", "--no-check-update",
+                "--skill-name", officialSkillName,
+                "--skill-version", officialSkillVersion,
+                "--auth-flow", "cli"
+            ]
+            if confirmed { args.append("--auth-confirmed") }
+            guard let res = runSync(executable, args, timeout: 15) else {
+                return .failed(message: L("无法启动 bdpan 登录组件，请检查组件安装状态。"))
+            }
+            return parseLoginResponse(stdout: res.stdout, stderr: res.stderr, exitCode: res.status)
+        }.value
+    }
+
+    nonisolated static func claimLogin(executable: URL) async -> LoginStepResult {
+        await startLogin(executable: executable, confirmed: false)
+    }
+
+    nonisolated static func logout(executable: URL) async -> Bool {
+        let ok = await Task.detached(priority: .userInitiated) {
+            guard let res = runSync(executable, ["logout", "--json", "--no-check-update"], timeout: 10) else {
+                return false
+            }
+            return res.status == 0
+        }.value
+        let status = await checkAccountStatus(executable: executable)
+        await MainActor.run { updateCachedAccountStatus(status) }
+        return ok
+    }
+
+    private actor InstallCoordinator {
+        static let shared = InstallCoordinator()
+        private var task: Task<URL, Error>?
+
+        func install() async throws -> URL {
+            if let existing = task { return try await existing.value }
+            let current = Task<URL, Error> {
+                try await BaiduDownloads.performOfficialInstall()
+            }
+            task = current
+            defer { task = nil }
+            return try await current.value
+        }
+    }
+
+    nonisolated static func installOfficialCLI() async throws -> URL {
+        let exe = try await InstallCoordinator.shared.install()
+        let status = await checkAccountStatus(executable: exe)
+        await MainActor.run { updateCachedAccountStatus(status) }
+        return exe
+    }
+
+    private nonisolated static func performOfficialInstall() async throws -> URL {
+        let platform = currentPlatformKey
+        guard installerChecksum(for: platform) != nil,
+              let installerURL = URL(string: "https://issuecdn.baidupcs.com/issue/netdisk/ai-bdpan/installer/\(installerVersion)/bdpan-installer-\(platform)") else {
+            throw InstallError.unsupportedPlatform(platform)
+        }
+
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("idm-bdpan-installer-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: staging) }
+
+        let cfg = await MainActor.run { LocalProxy.configuration(for: installerURL) }
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 180
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+
+        let downloaded: URL
+        let response: URLResponse
+        do {
+            (downloaded, response) = try await session.download(from: installerURL)
+        } catch {
+            throw InstallError.downloadFailed
+        }
+        defer { try? fm.removeItem(at: downloaded) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw InstallError.downloadFailed
+        }
+
+        let installerFile = staging.appendingPathComponent("bdpan-installer-\(platform)")
+        do {
+            try fm.moveItem(at: downloaded, to: installerFile)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installerFile.path)
+        } catch {
+            throw InstallError.downloadFailed
+        }
+
+        guard verifyInstallerChecksum(fileURL: installerFile, platformKey: platform) else {
+            try? fm.removeItem(at: installerFile)
+            throw InstallError.checksumMismatch
+        }
+
+        stripQuarantine(at: installerFile)
+        guard let runRes = runSync(installerFile, ["--yes"], currentDirectory: staging, timeout: 180),
+              runRes.status == 0 else {
+            throw InstallError.installerExecutionFailed(nil)
+        }
+
+        let homeBin = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/bdpan")
+        let candidate = fm.isExecutableFile(atPath: homeBin.path) ? homeBin : [
+            URL(fileURLWithPath: "/opt/homebrew/bin/bdpan"),
+            URL(fileURLWithPath: "/usr/local/bin/bdpan")
+        ].first { fm.isExecutableFile(atPath: $0.path) }
+
+        guard let installed = candidate else {
+            throw InstallError.binaryUnavailable
+        }
+        prepareInstalledBinary(at: installed)
+        _ = runSync(installed, ["install", "--force", "--no-check-update"], timeout: 15)
+
+        let verRes = runSync(installed, ["--version"], timeout: 5)
+        let ver = parseVersion(verRes?.stdout.flatMap { String(data: $0, encoding: .utf8) })
+        guard meetsUnifiedAuthVersion(ver) else {
+            throw InstallError.binaryUnavailable
+        }
+        return installed
+    }
+
+    private nonisolated static func stripQuarantine(at url: URL) {
+        _ = runSync(URL(fileURLWithPath: "/usr/bin/xattr"), ["-dr", "com.apple.quarantine", url.path], timeout: 5)
+    }
+
+    private nonisolated static func prepareInstalledBinary(at url: URL) {
+        stripQuarantine(at: url)
+        if let res = runSync(url, ["--version"], timeout: 5), res.status == 0 { return }
+        _ = runSync(URL(fileURLWithPath: "/usr/bin/codesign"), ["--force", "--sign", "-", url.path], timeout: 10)
+    }
+
     nonisolated static func checkAccountStatus(executable: URL) async -> AccountStatus {
         await Task.detached(priority: .utility) {
             let verRes = runSync(executable, ["--version"], timeout: 5)
-            let versionText = verRes?.stdout
-                .flatMap { String(data: $0, encoding: .utf8) }?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "bdpan ", with: "")
-            struct QuotaData: Decodable { let free_bytes: Int64?; let free_display: String? }
-            struct QuotaResp: Decodable { let code: Int; let data: QuotaData?; let error: String? }
+            let rawVer = verRes?.stdout.flatMap { String(data: $0, encoding: .utf8) }
+            let versionText = parseVersion(rawVer)
+            let needsUpgrade = versionText.map { !meetsUnifiedAuthVersion($0) } ?? false
+
+            // 先用 whoami 无损查询本地登录态，避免在网页待授权期间误触发 quota 单次领取导致待授权链接失效
+            struct WhoamiResp: Decodable {
+                let authenticated: Bool?
+                let has_valid_token: Bool?
+            }
+            if let wRes = runSync(executable, ["whoami", "--json", "--no-check-update"], timeout: 5),
+               wRes.status == 0,
+               let wOut = wRes.stdout.flatMap({ extractJSONObject(from: $0) ?? $0 }),
+               let whoami = try? JSONDecoder().decode(WhoamiResp.self, from: wOut),
+               whoami.authenticated == false {
+                let msg = needsUpgrade ? L("未登录（需升级 bdpan 组件）") : L("未登录")
+                return AccountStatus(version: versionText, authorized: false, needsLogin: true,
+                                     needsUpgrade: needsUpgrade, freeBytes: nil, message: msg)
+            }
+
+            struct QuotaData: Decodable {
+                let free_bytes: Int64?
+                let free_display: String?
+                let status: String?
+            }
+            struct QuotaResp: Decodable {
+                let code: Int
+                let data: QuotaData?
+                let error: String?
+            }
             guard let qRes = runSync(executable, ["quota", "--json", "--no-check-update"], timeout: 10),
-                  let stdout = qRes.stdout,
-                  let decoded = try? JSONDecoder().decode(QuotaResp.self, from: stdout) else {
-                return AccountStatus(version: versionText, authorized: false, freeBytes: nil,
-                                     message: L("未检测到有效的百度账号授权，请先在终端完成 bdpan 登录授权。"))
+                  let qOut = qRes.stdout.flatMap({ extractJSONObject(from: $0) ?? $0 }),
+                  let decoded = try? JSONDecoder().decode(QuotaResp.self, from: qOut) else {
+                let msg = needsUpgrade ? L("未登录（需升级 bdpan 组件）") : L("未检测到有效的百度账号授权，请重新登录。")
+                return AccountStatus(version: versionText, authorized: false, needsLogin: needsUpgrade,
+                                     needsUpgrade: needsUpgrade, freeBytes: nil, message: msg)
             }
             if decoded.code == 0 {
                 let free = decoded.data?.free_display ?? ""
                 let msg = free.isEmpty
                     ? L("已授权 · 可用")
                     : String(format: L("已授权 · 剩余空间 %@"), free)
-                return AccountStatus(version: versionText, authorized: true, freeBytes: decoded.data?.free_bytes, message: msg)
+                return AccountStatus(version: versionText, authorized: true, needsLogin: false,
+                                     needsUpgrade: needsUpgrade, freeBytes: decoded.data?.free_bytes, message: msg)
             }
-            return AccountStatus(version: versionText, authorized: false, freeBytes: nil,
-                                 message: decoded.error ?? L("百度账号授权已失效，请重新授权。"))
+            if decoded.code == 2 || decoded.data?.status == "confirmation_required" || decoded.data?.status == "authorization_required" {
+                let msg = needsUpgrade ? L("未登录（需升级 bdpan 组件）") : L("未登录")
+                return AccountStatus(version: versionText, authorized: false, needsLogin: true,
+                                     needsUpgrade: needsUpgrade, freeBytes: nil, message: msg)
+            }
+            let cleanErr = sanitizedSingleLineError(decoded.error) ?? L("百度账号授权已失效，请重新登录。")
+            return AccountStatus(version: versionText, authorized: false, needsLogin: false,
+                                 needsUpgrade: needsUpgrade, freeBytes: nil, message: cleanErr)
         }.value
     }
 

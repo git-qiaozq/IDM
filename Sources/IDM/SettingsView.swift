@@ -166,6 +166,7 @@ struct SettingsView: View {
     @State private var baiduStatus: BaiduDownloads.AccountStatus? = BaiduDownloads.cachedAccountStatus
     @State private var checkingBaidu = false
     @State private var cleaningBaiduTemp = false
+    @State private var loggingOutBaidu = false
     @State private var installingRuntime = false
     @State private var runtimeNote: String?
     @State private var hasYtDlp = YtDlp.isAvailable
@@ -341,13 +342,19 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("百度网盘").font(.system(size: 13.5, weight: .semibold))
                         if let st = baiduStatus {
+                            let dotColor = st.authorized
+                                ? Color(nsColor: .systemGreen)
+                                : (st.needsLogin ? Theme.sub.opacity(0.5) : Theme.failed)
+                            let textColor = st.authorized
+                                ? Color(nsColor: .systemGreen)
+                                : (st.needsLogin ? Theme.sub : Theme.failed)
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill(st.authorized ? Color(nsColor: .systemGreen) : Theme.failed)
+                                    .fill(dotColor)
                                     .frame(width: 7, height: 7)
                                 Text(st.version.map { "\($0) · \(st.message)" } ?? st.message)
                                     .font(.system(size: 12))
-                                    .foregroundStyle(st.authorized ? Color(nsColor: .systemGreen) : Theme.failed)
+                                    .foregroundStyle(textColor)
                                     .lineLimit(1)
                             }
                         } else if BaiduDownloads.executable != nil {
@@ -362,35 +369,65 @@ struct SettingsView: View {
                     }
                 } actions: {
                     if let exe = BaiduDownloads.executable {
-                        Button(cleaningBaiduTemp ? L("清理中…") : L("清理临时转存")) {
-                            let alert = NSAlert()
-                            alert.messageText = L("清理百度网盘临时转存？")
-                            alert.informativeText = L("仅删除百度网盘「我的应用数据 → bdpan → Shandian」里的临时转存文件，不动网盘其他内容。")
-                            alert.addButton(withTitle: L("确认清理"))
-                            alert.addButton(withTitle: L("取消"))
-                            guard alert.runModal() == .alertFirstButtonReturn else { return }
-                            cleaningBaiduTemp = true
-                            Task {
-                                let res = await BaiduDownloads.cleanAllShandianTemp(executable: exe)
-                                await MainActor.run {
-                                    cleaningBaiduTemp = false
-                                    store.notice = res.message
+                        if baiduStatus?.authorized == true {
+                            Button(cleaningBaiduTemp ? L("清理中…") : L("清理临时转存")) {
+                                let alert = NSAlert()
+                                alert.messageText = L("清理百度网盘临时转存？")
+                                alert.informativeText = L("仅删除百度网盘「我的应用数据 → bdpan → Shandian」里的临时转存文件，不动网盘其他内容。")
+                                alert.addButton(withTitle: L("确认清理"))
+                                alert.addButton(withTitle: L("取消"))
+                                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                                cleaningBaiduTemp = true
+                                Task {
+                                    let res = await BaiduDownloads.cleanAllShandianTemp(executable: exe)
+                                    await MainActor.run {
+                                        cleaningBaiduTemp = false
+                                        store.notice = res.message
+                                    }
                                 }
                             }
-                        }
-                        .buttonStyle(IDMSecondaryButtonStyle())
-                        .disabled(cleaningBaiduTemp)
-
-                        if baiduStatus?.authorized == false {
-                            Button("授权说明") { NSWorkspace.shared.open(BaiduDownloads.setupURL) }
-                                .buttonStyle(IDMPrimaryButtonStyle())
-                        }
-                        Button(checkingBaidu ? L("检查中…") : L("刷新状态")) { refreshBaiduStatus() }
                             .buttonStyle(IDMSecondaryButtonStyle())
-                            .disabled(checkingBaidu)
-                    } else {
-                        Button("安装与授权说明") { NSWorkspace.shared.open(BaiduDownloads.setupURL) }
+                            .disabled(cleaningBaiduTemp)
+
+                            Button("重新登录") {
+                                BaiduLoginWindow.present(forceReauth: true) { ok in
+                                    if ok { refreshBaiduStatus() }
+                                }
+                            }
+                            .buttonStyle(IDMSecondaryButtonStyle())
+
+                            Button(loggingOutBaidu ? L("退出中…") : L("退出")) {
+                                loggingOutBaidu = true
+                                Task {
+                                    _ = await BaiduDownloads.logout(executable: exe)
+                                    await MainActor.run {
+                                        loggingOutBaidu = false
+                                        baiduStatus = BaiduDownloads.cachedAccountStatus
+                                        store.notice = L("已退出百度网盘账号")
+                                    }
+                                }
+                            }
+                            .buttonStyle(IDMDangerButtonStyle())
+                            .disabled(loggingOutBaidu)
+                        } else {
+                            Button(checkingBaidu ? L("检查中…") : L("刷新状态")) { refreshBaiduStatus() }
+                                .buttonStyle(IDMSecondaryButtonStyle())
+                                .disabled(checkingBaidu)
+
+                            Button(baiduStatus?.needsUpgrade == true ? L("升级并登录") : L("登录账号")) {
+                                BaiduLoginWindow.present { ok in
+                                    if ok { refreshBaiduStatus() }
+                                }
+                            }
                             .buttonStyle(IDMPrimaryButtonStyle())
+                        }
+                    } else {
+                        Button("安装并登录") {
+                            BaiduLoginWindow.present { ok in
+                                if ok { refreshBaiduStatus() }
+                            }
+                        }
+                        .buttonStyle(IDMPrimaryButtonStyle())
                     }
                 }
 
@@ -456,6 +493,9 @@ struct SettingsView: View {
             .tabItem { Label("网盘", systemImage: "externaldrive") }
             .tag(SettingsTab.drives)
             .onAppear { refreshBaiduStatus() }
+            .onReceive(NotificationCenter.default.publisher(for: BaiduDownloads.accountDidChangeNotification)) { _ in
+                baiduStatus = BaiduDownloads.cachedAccountStatus
+            }
 
             BrowserSetupView(token: store.engineToken)
                 .tabItem { Label("浏览器扩展", systemImage: "puzzlepiece.extension") }
@@ -534,7 +574,7 @@ struct SettingsView: View {
     private func refreshBaiduStatus() {
         guard let exe = BaiduDownloads.executable else {
             baiduStatus = nil
-            BaiduDownloads.cachedAccountStatus = nil
+            BaiduDownloads.updateCachedAccountStatus(nil)
             return
         }
         guard !checkingBaidu else { return }
@@ -543,7 +583,7 @@ struct SettingsView: View {
             let st = await BaiduDownloads.checkAccountStatus(executable: exe)
             await MainActor.run {
                 baiduStatus = st
-                BaiduDownloads.cachedAccountStatus = st
+                BaiduDownloads.updateCachedAccountStatus(st)
                 checkingBaidu = false
             }
         }
