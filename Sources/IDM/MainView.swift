@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct MainView: View {
     @ObservedObject var store: DownloadStore
     @State private var isFullScreen = false
+    @State private var isDropTarget = false
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -23,6 +24,16 @@ struct MainView: View {
                     .ignoresSafeArea()
                 }
                 .navigationTitle(L(store.section.title))
+                .overlay {
+                    if isDropTarget && store.section == .active {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Theme.tint.opacity(0.05))
+                            .strokeBorder(Theme.tint, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                            .padding(12)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .toolbar { ToolbarItems(store: store, isFullScreen: isFullScreen) }
                 .searchable(text: $store.search, placement: .toolbar, prompt: L("搜索"))
         }
@@ -36,7 +47,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
             if (notification.object as? NSWindow)?.identifier?.rawValue == "main" { isFullScreen = false }
         }
-        .onDrop(of: [.fileURL, .url, .text], isTargeted: nil) { providers in
+        .onDrop(of: [.fileURL, .url, .text], isTargeted: $isDropTarget) { providers in
             for p in providers {
                 if p.canLoadObject(ofClass: URL.self) {
                     _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -287,43 +298,6 @@ private struct SidebarFooterItem: View {
     }
 }
 
-private struct HomeHintPill: View {
-    let title: String
-    let systemImage: String
-    var prominent: Bool = false
-    @State private var hovered = false
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .font(.system(size: prominent ? 12 : 11.5, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(prominent ? Theme.tint : (hovered ? Theme.tint : Theme.sub))
-            Text(title)
-                .font(.system(size: prominent ? 12.5 : 12, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(prominent ? Theme.tint : (hovered ? Theme.text : Theme.text.opacity(0.66)))
-        }
-        .padding(.horizontal, prominent ? 13 : 11)
-        .padding(.vertical, prominent ? 6.5 : 5)
-        .background(
-            Capsule().fill(
-                prominent
-                    ? Theme.tint.opacity(hovered ? 0.17 : 0.11)
-                    : (hovered ? Theme.faint : Theme.faint.opacity(0.50))
-            )
-        )
-        .overlay(
-            Capsule().strokeBorder(
-                prominent
-                    ? Theme.tint.opacity(hovered ? 0.45 : 0.28)
-                    : (hovered ? Theme.line : Theme.line.opacity(0.70)),
-                lineWidth: 1
-            )
-        )
-        .contentShape(Capsule())
-        .onHover { hovered = $0 }
-    }
-}
-
 private struct DetailPane: View {
     @ObservedObject var store: DownloadStore
     @AppStorage("completedRowLayout") private var completedRowLayout = true
@@ -423,7 +397,7 @@ private struct ToolbarItems: ToolbarContent {
                 }
                 .help(completedRowLayout ? L("切换为卡片排列") : L("切换为逐行排列"))
             }
-            if store.section == .active || !store.items.filter(\.isActive).isEmpty {
+            if store.items.contains(where: \.isActive) {
                 Button { store.toggleAll() } label: {
                     // 带文字：只有图标时看不出是总开关（11-05 用户反馈）
                     Label(store.allPaused ? L("全部继续") : L("全部暂停"), systemImage: store.allPaused ? "play.fill" : "pause.fill")
@@ -432,7 +406,6 @@ private struct ToolbarItems: ToolbarContent {
                 }
                 .buttonStyle(.bordered)
                 .help(store.allPaused ? L("全部继续（包括迅雷里的任务）") : L("全部暂停（包括迅雷里的任务）"))
-                .disabled(store.items.filter(\.isActive).isEmpty)
             }
             Button { store.showNewSheet = true } label: {
                 Label("新建下载", systemImage: "plus").labelStyle(.titleAndIcon).font(.system(size: 13, weight: .semibold))
@@ -538,7 +511,12 @@ private struct ActivePage: View {
         VStack(alignment: .leading, spacing: 0) {
             // 没有任务时不显示速度区，只留空状态
             if items.isEmpty {
-                EmptyState()
+                if store.search.trimmingCharacters(in: .whitespaces).isEmpty {
+                    EmptyState(store: store)
+                } else {
+                    ContentUnavailableView.search(text: store.search)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 SpeedHero(store: store).frame(height: 156).padding(.top, 8).padding(.bottom, 20)
                 HStack(spacing: 10) {
@@ -779,120 +757,52 @@ private struct SpeedChart: View {
     }
 }
 
-/// 无进行中任务时介绍浏览器扩展和常用下载来源。
+/// 空闲时只显示添加入口，具体的站点和格式按需查看。
 private struct EmptyState: View {
+    let store: DownloadStore
+    @State private var showSources = false
     @State private var hasExtension = BrowserExtension.hasConnectedExtension
     @AppStorage("homeSubtitleHintDismissed") private var subtitleHintDismissed = false
     @AppStorage("homeMCPHintDismissed") private var mcpHintDismissed = false
     @State private var subtitleConfigured = SubtitlePolishConfig.current.isConfiguredForAI
-    private struct Capability: Identifiable {
-        let id: String
-        let icon: String
-        let title: String
-        let lines: [String]
-    }
-
-    private let capabilities = [
-        Capability(id: "video", icon: "play.rectangle", title: "视频网站",
-                   lines: ["B 站 · 抖音 · 小红书", "微信视频号 · 新片场", "微博 · YouTube · X", "Instagram · Facebook"]),
-        Capability(id: "cloud", icon: "cloud", title: "网盘直接下载",
-                   lines: ["百度网盘 · 阿里云盘", "夸克网盘 · PikPak 云盘"]),
-        Capability(id: "links", icon: "link", title: "种子与直链",
-                   lines: ["磁力链接 · BT 种子", "ed2k · HTTP 直链", "GitHub · Hugging Face"]),
-        Capability(id: "docs", icon: "doc", title: "文档与网页",
-                   lines: ["飞书 · 轻雀文档", "网页音视频嗅探", "多链接批量下载"]),
-    ]
 
     var body: some View {
         GeometryReader { geometry in
-            let available = max(0, geometry.size.width - 40)
-            let mode: Int = available >= 640 ? 4 : (available >= 380 ? 2 : 1)
-            // 按列数收紧容器宽度，避免 2 列或 1 列时右侧留出大片空洞、整体偏左
-            let contentWidth: CGFloat = mode == 4
-                ? min(760, available)
-                : mode == 2
-                ? min(440, available)
-                : min(260, available)
-
             ScrollView {
-                VStack(spacing: 38) {
-                    introduction
-                    sources(mode: mode)
-                        .frame(width: contentWidth)
+                VStack(spacing: 0) {
+                    Image(nsImage: BrandGlyph.image(height: 36))
+                        .foregroundStyle(Theme.tint)
+                        .frame(width: 76, height: 76)
+                        .background(Circle().fill(Theme.tint.opacity(0.10)))
+                        .overlay(Circle().strokeBorder(Theme.tint.opacity(0.16)))
+                        .accessibilityHidden(true)
+
+                    Text("暂无下载任务")
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, 18)
+                    Text("将链接或种子文件拖到这里")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 7)
+
+                    actions.padding(.top, 24)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { shortcuts }
+                        VStack(spacing: 8) { shortcuts }
+                    }
+                    .buttonStyle(.accessoryBar)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 22)
                 }
+                .padding(.horizontal, 16)
                 .padding(.vertical, 32)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         }
-    }
-
-    private var introduction: some View {
-        VStack(spacing: 9) {
-            Image(nsImage: BrandGlyph.image(height: 40))
-                .foregroundStyle(Theme.tint)
-                .accessibilityHidden(true)
-                .padding(.bottom, 6)
-
-            Text(L("全渠道高速下载"))
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(L("复制链接按 ⌘V、拖入种子，或通过浏览器扩展一键发送"))
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.text.opacity(0.68))
-                .padding(.horizontal, 16)
-
-            let showSubtitleHint = !subtitleHintDismissed && !subtitleConfigured
-            let showMCPHint = !mcpHintDismissed
-            if !hasExtension || showSubtitleHint || showMCPHint {
-                VStack(spacing: 8) {
-                    if !hasExtension {
-                        SettingsLink {
-                            HomeHintPill(title: L("安装浏览器扩展 · 网页视频与网盘一键下载"), systemImage: "puzzlepiece.extension", prominent: true)
-                        }
-                        .help("在 B 站、YouTube、百度网盘等网页直接点击下载，无需手动复制链接")
-                        .simultaneousGesture(TapGesture().onEnded {
-                            SettingsNavigation.shared.requestedTab = .browser
-                            NSApp.activate(ignoringOtherApps: true)
-                        })
-                        .buttonStyle(.plain)
-                    }
-                    if showSubtitleHint || showMCPHint {
-                        HStack(spacing: 8) {
-                            if showSubtitleHint {
-                                SettingsLink {
-                                    HomeHintPill(title: L("视频字幕翻译（可选）"), systemImage: "captions.bubble")
-                                }
-                                .help("下载外语视频时可自动翻译双语字幕，也支持下载后单独翻译（按需开启）")
-                                .simultaneousGesture(TapGesture().onEnded {
-                                    subtitleHintDismissed = true
-                                    SettingsNavigation.shared.requestedTab = .subtitles
-                                    NSApp.activate(ignoringOtherApps: true)
-                                })
-                                .buttonStyle(.plain)
-                            }
-                            if showMCPHint {
-                                SettingsLink {
-                                    HomeHintPill(title: L("Agent 助手（可选）"), systemImage: "sparkles")
-                                }
-                                .help("接入 Claude、Cursor 等 AI 工具，通过对话提交和查看下载任务（按需配置）")
-                                .simultaneousGesture(TapGesture().onEnded {
-                                    mcpHintDismissed = true
-                                    SettingsNavigation.shared.requestedTab = .ai
-                                    NSApp.activate(ignoringOtherApps: true)
-                                })
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(.top, 8)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             hasExtension = BrowserExtension.hasConnectedExtension
             subtitleConfigured = SubtitlePolishConfig.current.isConfiguredForAI
@@ -905,79 +815,108 @@ private struct EmptyState: View {
         }
     }
 
-    @ViewBuilder
-    private func sources(mode: Int) -> some View {
-        VStack(spacing: 22) {
-            HStack(spacing: 14) {
-                Rectangle().fill(Theme.line).frame(height: 1)
-                Text(L("支持来源"))
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-                    .fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                Rectangle().fill(Theme.line).frame(height: 1)
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Button {
+                store.add(text: NSPasteboard.general.string(forType: .string) ?? "")
+            } label: {
+                HStack(spacing: 8) {
+                    Label("粘贴链接", systemImage: "doc.on.clipboard")
+                    Text(verbatim: "⌘V")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityHidden(true)
+                }
+                .frame(minWidth: 124, minHeight: 24)
             }
+            .buttonStyle(.borderedProminent)
 
-            if mode == 4 {
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(Array(capabilities.enumerated()), id: \.element.id) { index, capability in
-                        capabilityBlock(capability, preventWrap: true)
-                        if index < capabilities.count - 1 {
-                            Spacer(minLength: 16)
-                        }
-                    }
-                }
-            } else if mode == 2 {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(alignment: .top, spacing: 0) {
-                        capabilityBlock(capabilities[0], preventWrap: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Spacer(minLength: 28)
-                        capabilityBlock(capabilities[1], preventWrap: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack(alignment: .top, spacing: 0) {
-                        capabilityBlock(capabilities[2], preventWrap: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Spacer(minLength: 28)
-                        capabilityBlock(capabilities[3], preventWrap: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(capabilities) { capability in
-                        capabilityBlock(capability, preventWrap: false)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: chooseTorrents) {
+                Label("打开种子文件…", systemImage: "folder")
+                    .frame(minWidth: 124, minHeight: 24)
             }
+            .buttonStyle(.bordered)
+            .tint(.primary)
         }
+        .font(.system(size: 14, weight: .medium))
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
     }
 
-    private func capabilityBlock(_ capability: Capability, preventWrap: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label {
-                Text(L(capability.title))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-            } icon: {
-                Image(systemName: capability.icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.tint)
-                    .accessibilityHidden(true)
-            }
-            .accessibilityAddTraits(.isHeader)
+    private func chooseTorrents() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [UTType(filenameExtension: "torrent") ?? UTType(importedAs: "org.bittorrent.torrent")]
+        guard panel.runModal() == .OK else { return }
+        store.request(panel.urls.map(\.path))
+    }
 
+    @ViewBuilder private var shortcuts: some View {
+        Button {
+            showSources.toggle()
+        } label: {
+            Label("支持的来源", systemImage: "info.circle")
+        }
+        .popover(isPresented: $showSources) { SupportedSources() }
+
+        if !hasExtension {
+            Button {
+                SettingsNavigation.shared.open(.browser)
+            } label: {
+                Label("浏览器扩展", systemImage: "puzzlepiece.extension")
+            }
+            .help("在 B 站、YouTube、百度网盘等网页直接点击下载，无需手动复制链接")
+        }
+        if !subtitleHintDismissed && !subtitleConfigured {
+            Button {
+                subtitleHintDismissed = true
+                SettingsNavigation.shared.open(.subtitles)
+            } label: {
+                Label("字幕翻译", systemImage: "captions.bubble")
+            }
+            .help("下载外语视频时可自动翻译双语字幕，也支持下载后单独翻译（按需开启）")
+        }
+        if !mcpHintDismissed {
+            Button {
+                mcpHintDismissed = true
+                SettingsNavigation.shared.open(.ai)
+            } label: {
+                Label("Agent 工具", systemImage: "sparkles")
+            }
+            .help("接入 Claude、Cursor 等 AI 工具，通过对话提交和查看下载任务（按需配置）")
+        }
+    }
+}
+
+private struct SupportedSources: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            source("play.rectangle", "视频网站", "B 站、抖音、小红书、微信视频号、新片场、微博\nYouTube、X、Instagram、Facebook")
+            source("cloud", "网盘分享", "百度网盘、阿里云盘、夸克网盘、PikPak")
+            source("link", "种子与直链", "磁力链接、BT 种子、ed2k、HTTP 直链\nGitHub、Hugging Face")
+            source("doc", "文档与网页", "飞书文档、轻雀文档、网页音视频、多链接批量下载")
+        }
+        .frame(width: 360, alignment: .leading)
+        .padding(20)
+    }
+
+    private func source(_ icon: String, _ title: LocalizedStringKey, _ examples: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(Theme.tint)
+                .frame(width: 18)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(capability.lines, id: \.self) { line in
-                    Text(L(line))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.text.opacity(0.68))
-                        .fixedSize(horizontal: preventWrap, vertical: false)
-                }
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(examples)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 

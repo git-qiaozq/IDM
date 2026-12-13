@@ -1,5 +1,10 @@
 # What's New
 
+## 0.22.104 · 2026-12-13（开发版）
+
+- Paste links or open torrent files directly from the home screen. Click Supported Sources to see which sites and file types IDM supports.
+- The download area lights up when you drag in links or torrent files. A separate message appears when no downloads match your search.
+
 ## 0.22.103 · 2026-12-13（开发版）
 
 - The floating download icon now appears when you hover over portrait videos on X and other sites.

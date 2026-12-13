@@ -312,7 +312,7 @@
 "最新" = "Latest";
 "它是什么" = "What It Is";
 "核心优势" = "Highlights";
-"支持的来源" = "Sources";
+"支持的来源" = "Supported Sources";
 "使用说明" = "How to Use";
 "代码完全开源" = "Fully Open Source";
 "在 GitHub 查看" = "View on GitHub";
@@ -756,9 +756,15 @@
 "字幕处理未完成，可右键重试" = "Subtitle processing was interrupted. Use the context menu to retry.";
 
 /* Idle download page */
-"全渠道高速下载" = "Fast Downloads Across Sources";
-"复制链接按 ⌘V、拖入种子，或通过浏览器扩展一键发送" = "Press ⌘V to paste a link, drop a torrent, or send from the browser extension";
-"支持来源" = "Supported Sources";
+"暂无下载任务" = "No active downloads";
+"将链接或种子文件拖到这里" = "Drop links or torrent files here";
+"粘贴链接" = "Paste Link";
+"打开种子文件…" = "Open Torrent…";
+"字幕翻译" = "Subtitle Translation";
+"B 站、抖音、小红书、微信视频号、新片场、微博\nYouTube、X、Instagram、Facebook" = "Bilibili, Douyin, Xiaohongshu, WeChat Channels\nXinpianchang, Weibo, YouTube, X, Instagram, Facebook";
+"百度网盘、阿里云盘、夸克网盘、PikPak" = "Baidu Netdisk, Aliyun Drive, Quark Drive, PikPak";
+"磁力链接、BT 种子、ed2k、HTTP 直链\nGitHub、Hugging Face" = "Magnet links, BitTorrent, ed2k, direct HTTP links\nGitHub, Hugging Face";
+"飞书文档、轻雀文档、网页音视频、多链接批量下载" = "Feishu and Qingque documents, web media, batch downloads";
 "视频与字幕" = "Video & Subtitles";
 "YouTube · B 站 · 抖音" = "YouTube · Bilibili · Douyin";
 "小红书 · 微信视频号 · X" = "Xiaohongshu · WeChat Channels · X";
@@ -933,11 +939,8 @@
 "翻译专精高阶 · 24 GB 及以上内存适用，电影与长难句更稳" = "High-end translation specialist · Best for 24 GB+ RAM, great for movies";
 "本机 Ollama 运行中 · 已占 %@" = "Local Ollama running · %@ used";
 "也可用终端命令手动拉取模型（如 16 GB 内存推荐的 qwen3:8b）：" = "Or pull a model manually in Terminal (e.g. qwen3:8b recommended for 16 GB RAM):";
-"视频字幕翻译（可选）" = "Video Subtitle Translation (Optional)";
-"安装浏览器扩展 · 网页视频与网盘一键下载" = "Install Browser Extension · One-Click Video & Cloud Downloads";
 "在 B 站、YouTube、百度网盘等网页直接点击下载，无需手动复制链接" = "Click directly on Bilibili, YouTube, or cloud drive pages to download without copying links";
 "下载外语视频时可自动翻译双语字幕，也支持下载后单独翻译（按需开启）" = "Automatically translate foreign video subtitles into bilingual captions, or translate after download (optional)";
-"Agent 助手（可选）" = "Agent Assistant (Optional)";
 "接入 Claude、Cursor 等 AI 工具，通过对话提交和查看下载任务（按需配置）" = "Connect Claude, Cursor, or other AI tools to submit and monitor downloads via chat (optional)";
 "微博 · 新片场 · B 站直播" = "Weibo · Xinpianchang · Bilibili Live";
 "夸克网盘 · PikPak 云盘" = "Quark Drive · PikPak";
