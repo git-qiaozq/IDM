@@ -1,5 +1,12 @@
 # What's New
 
+## 0.23.4 · 2026-12-13（开发版）
+
+- IDM preserves your original task history and alerts you if it becomes unreadable or changes outside the app.
+- IDM saves resume information before switching download engines. If the new engine fails to start and exits, IDM restores the previous version.
+- IDM checks files and folders before removing tasks. The task history shows whether files reached the Trash.
+- Video download and media tools are verified before use. If an update fails, the previous version is kept.
+
 ## 0.23.3 · 2026-12-13（开发版）
 
 - The video detection switch now shows its current state as soon as the extension popup opens, without sliding from off to on.
