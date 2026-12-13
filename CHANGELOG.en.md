@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.105 · 2026-12-13（开发版）
+
+- Agent Tools is now available only in Settings. Its shortcut has been removed from the home screen.
+
 ## 0.22.104 · 2026-12-13（开发版）
 
 - Paste links or open torrent files directly from the home screen. Click Supported Sources to see which sites and file types IDM supports.

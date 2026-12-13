@@ -941,7 +941,6 @@
 "也可用终端命令手动拉取模型（如 16 GB 内存推荐的 qwen3:8b）：" = "Or pull a model manually in Terminal (e.g. qwen3:8b recommended for 16 GB RAM):";
 "在 B 站、YouTube、百度网盘等网页直接点击下载，无需手动复制链接" = "Click directly on Bilibili, YouTube, or cloud drive pages to download without copying links";
 "下载外语视频时可自动翻译双语字幕，也支持下载后单独翻译（按需开启）" = "Automatically translate foreign video subtitles into bilingual captions, or translate after download (optional)";
-"接入 Claude、Cursor 等 AI 工具，通过对话提交和查看下载任务（按需配置）" = "Connect Claude, Cursor, or other AI tools to submit and monitor downloads via chat (optional)";
 "微博 · 新片场 · B 站直播" = "Weibo · Xinpianchang · Bilibili Live";
 "夸克网盘 · PikPak 云盘" = "Quark Drive · PikPak";
 "迅雷云盘（扩展托管）" = "Xunlei Pan (via Extension)";

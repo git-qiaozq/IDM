@@ -763,7 +763,6 @@ private struct EmptyState: View {
     @State private var showSources = false
     @State private var hasExtension = BrowserExtension.hasConnectedExtension
     @AppStorage("homeSubtitleHintDismissed") private var subtitleHintDismissed = false
-    @AppStorage("homeMCPHintDismissed") private var mcpHintDismissed = false
     @State private var subtitleConfigured = SubtitlePolishConfig.current.isConfiguredForAI
 
     var body: some View {
@@ -876,15 +875,6 @@ private struct EmptyState: View {
                 Label("字幕翻译", systemImage: "captions.bubble")
             }
             .help("下载外语视频时可自动翻译双语字幕，也支持下载后单独翻译（按需开启）")
-        }
-        if !mcpHintDismissed {
-            Button {
-                mcpHintDismissed = true
-                SettingsNavigation.shared.open(.ai)
-            } label: {
-                Label("Agent 工具", systemImage: "sparkles")
-            }
-            .help("接入 Claude、Cursor 等 AI 工具，通过对话提交和查看下载任务（按需配置）")
         }
     }
 }
