@@ -2201,8 +2201,8 @@ private struct TrashRow: View {
     @Binding var selectedID: String?
     @State private var hovering = false
     var body: some View {
-        let exists = r.path.map { FileManager.default.fileExists(atPath: $0) } ?? false
-        let stateText = r.filesTrashed ? L("文件已移到废纸篓") : exists ? L("文件还在原位置") : L("文件已不在")
+        let exists = r.revealURL != nil
+        let stateText = r.stateLabel
         HStack(spacing: 12) {
             TrashFileIcon(title: r.title, origin: r.origin)
             VStack(alignment: .leading, spacing: 4) {
@@ -2224,8 +2224,8 @@ private struct TrashRow: View {
             // 和下载列表同一套圆形按钮，悬停显示说明
             HStack(spacing: 6) {
                 if !r.link.isEmpty { CircleIconButton(symbol: "arrow.clockwise", help: L("重新下载")) { store.redownload(r) } }
-                if exists, let p = r.path {
-                    CircleIconButton(symbol: "folder", help: L("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+                if exists {
+                    CircleIconButton(symbol: "folder", help: L("在访达中显示")) { store.revealRemovedRecord(r) }
                 }
                 CircleIconButton(symbol: "xmark", help: L("从回收站删除这条记录")) { store.deleteRecord(r) }
             }
@@ -2238,7 +2238,7 @@ private struct TrashRow: View {
         .onTapGesture { selectedID = r.id }
         .contextMenu {
             if !r.link.isEmpty { Button("重新下载") { store.redownload(r) } }
-            if exists, let p = r.path { Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
+            if exists { Button("在访达中显示") { store.revealRemovedRecord(r) } }
             Divider()
             Button("从回收站删除") { store.deleteRecord(r) }
         }
@@ -2251,7 +2251,7 @@ private struct TrashCard: View {
     @Binding var selectedID: String?
     @State private var hovering = false
     var body: some View {
-        let exists = r.path.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        let exists = r.revealURL != nil
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: "doc.fill").font(.system(size: 26)).foregroundStyle(Theme.sub)
                 .frame(maxWidth: .infinity, minHeight: 88)
@@ -2259,7 +2259,7 @@ private struct TrashCard: View {
             Text(r.title).font(.system(size: 14, weight: .medium)).lineLimit(2).help(r.title)
             Text(r.origin + (r.size > 0 ? " · " + r.size.bytesText : ""))
                 .font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
-            Text(r.filesTrashed ? L("文件已移到废纸篓") : exists ? L("文件还在原位置") : L("文件已不在"))
+            Text(r.stateLabel)
                 .font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2270,7 +2270,7 @@ private struct TrashCard: View {
         .onTapGesture { selectedID = r.id }
         .contextMenu {
             if !r.link.isEmpty { Button("重新下载") { store.redownload(r) } }
-            if exists, let p = r.path { Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
+            if exists { Button("在访达中显示") { store.revealRemovedRecord(r) } }
             Divider()
             Button("从回收站删除") { store.deleteRecord(r) }
         }

@@ -399,29 +399,40 @@ final class DownloadStore: ObservableObject {
         var title: String? = nil; var verifyExisting: Bool? = nil; var replacingThunderID: String? = nil
     }
     private var pendingRecords: [String: PendingRecord] = [:]
-    private var pendingFile: URL { EngineConfig.supportDir.appendingPathComponent("pending.json") }
+    private var pendingRecordFile = VideoRecordFile(url: EngineConfig.supportDir.appendingPathComponent("pending.json"))
+    private var deferredPendingRecords = [PendingRecord]()
+    private var replayingPending = false
 
-    private func savePending() {
-        if let data = try? JSONEncoder().encode(Array(pendingRecords.values)) { try? PrivateFile.write(data, to: pendingFile) }
+    @discardableResult private func savePending() -> Bool {
+        if replayingPending { return true } // 同步重建任务期间保留磁盘上的原始列表。
+        guard (try? pendingRecordFile.save(deferredPendingRecords + Array(pendingRecords.values))) == true else {
+            notice = L("待解析任务记录无法保存，已保留原记录。")
+            return false
+        }
+        return true
     }
 
     private func dropPending(_ id: String) {
         pending.removeAll { $0.id == id }
-        pendingRecords[id] = nil
-        savePending()
+        if pendingRecords.removeValue(forKey: id) != nil { savePending() }
     }
 
     /// 启动时把上次没解析完的接着解析
     private func restorePending() {
-        guard let data = try? Data(contentsOf: pendingFile),
-              let list = try? JSONDecoder().decode([PendingRecord].self, from: data), !list.isEmpty else { return }
-        try? FileManager.default.removeItem(at: pendingFile)
+        guard !deferredPendingRecords.isEmpty, pendingRecordFile.canWrite else { return }
+        let list = deferredPendingRecords
+        deferredPendingRecords = []
+        replayingPending = true
         for r in list {
+            let count = pendingRecords.count
             let carry = r.carryDownloaded.map { (downloaded: $0, total: r.carryTotal ?? $0) }
             start(link: r.link, headers: r.headers, name: r.name, dir: URL(fileURLWithPath: r.dir), selectFiles: r.selectFiles,
                   carry: carry, title: r.title, originLink: r.originLink, verifyExisting: r.verifyExisting ?? false,
                   replacingThunderID: r.replacingThunderID)
+            if pendingRecords.count == count { deferredPendingRecords.append(r) }
         }
+        replayingPending = false
+        savePending()
     }
     private var engineItems: [Item] = []
     // 网盘直链可能使用公共 CDN。只记内核编号和网盘类型，不保存分享口令或授权请求头。
@@ -466,7 +477,8 @@ final class DownloadStore: ObservableObject {
         }
     }
     struct CloudLocalFile: Codable, Equatable { var path: String; var size: Int64 }
-    @Published private var cloudJobs: [CloudJob] = DownloadStore.loadCloud()
+    @Published private var cloudJobs: [CloudJob] = []
+    private var cloudRecordFile = VideoRecordFile(url: EngineConfig.supportDir.appendingPathComponent("cloud.json"), iso8601: true)
     var cloudCleanupCount: Int { cloudJobs.filter { $0.cleanupReady == true }.count }
     private var protectedEngineIDs: Set<String> {
         Set(thunderJobs.compactMap(\.sourceEngineID) + cloudJobs.compactMap(\.engineID)
@@ -474,17 +486,12 @@ final class DownloadStore: ObservableObject {
             + cloudJobs.filter { $0.preparingPulls == true }.flatMap { $0.pulling ?? [] })
     }
     private var cloudPolling = false
-    private static var cloudFile: URL { EngineConfig.supportDir.appendingPathComponent("cloud.json") }
-    private static func loadCloud() -> [CloudJob] {
-        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: cloudFile)).flatMap { try? dec.decode([CloudJob].self, from: $0) } ?? []
-    }
     @discardableResult private func saveCloud() -> Bool {
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        do {
-            try PrivateFile.write(enc.encode(cloudJobs), to: Self.cloudFile)
-            return true
-        } catch { return false }
+        guard (try? cloudRecordFile.save(cloudJobs)) == true else {
+            notice = L("云盘任务记录无法保存，原文件已保留。")
+            return false
+        }
+        return true
     }
 
     static func createCloudPulls(_ files: [PikPak.RemoteFile], create: (PikPak.RemoteFile) async throws -> String,
@@ -537,34 +544,109 @@ final class DownloadStore: ObservableObject {
     struct RemovedRecord: Codable, Identifiable, Equatable {
         var id: String; var title: String; var origin: String; var link: String
         var path: String?; var size: Int64; var removedAt: Date; var filesTrashed: Bool
+        var identity: FileIdentity? = nil
+        var moveResult: MoveResult? = nil
+
+        enum MoveResult: String, Codable { case notRequested, pending, confirmed, failed }
+
+        var hasDownloadLink: Bool { !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+        var revealURL: URL? {
+            guard moveResult != .confirmed, moveResult != .pending, !filesTrashed,
+                  let path, let identity, identity == FileIdentity.at(URL(fileURLWithPath: path)) else { return nil }
+            return URL(fileURLWithPath: path)
+        }
+
+        var stateLabel: String {
+            if moveResult == .confirmed { return L("文件已移到废纸篓") }
+            if moveResult == .pending { return L("正在移到废纸篓…") }
+            if moveResult == .failed { return L("未确认移到废纸篓") }
+            if moveResult == nil { return L("旧记录，文件位置未核实") }
+            return revealURL == nil ? L("未在原位置找到文件") : L("文件还在原位置")
+        }
     }
-    @Published private(set) var removedRecords: [RemovedRecord] = DownloadStore.loadRemoved()
-    private static var removedFile: URL { EngineConfig.supportDir.appendingPathComponent("removed.json") }
-    private static func loadRemoved() -> [RemovedRecord] {
-        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return (try? Data(contentsOf: removedFile)).flatMap { try? dec.decode([RemovedRecord].self, from: $0) } ?? []
+
+    struct FileIdentity: Codable, Equatable, Sendable {
+        let device: UInt64
+        let inode: UInt64
+        let createdAtMillis: Int64?
+
+        static func at(_ url: URL) -> Self? {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let type = attrs[.type] as? FileAttributeType, type == .typeRegular || type == .typeDirectory,
+                  let dev = attrs[.systemNumber] as? NSNumber,
+                  let inode = attrs[.systemFileNumber] as? NSNumber else { return nil }
+            return .init(device: dev.uint64Value, inode: inode.uint64Value, createdAtMillis: (attrs[.creationDate] as? Date).map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) })
+        }
     }
-    private func saveRemoved() {
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        if let d = try? enc.encode(removedRecords) { try? PrivateFile.write(d, to: Self.removedFile) }
+    @Published private(set) var removedRecords: [RemovedRecord] = []
+    private var committedRemoved: [RemovedRecord] = []
+    private var removedRecordFile = VideoRecordFile(url: EngineConfig.supportDir.appendingPathComponent("removed.json"), iso8601: true)
+
+    private func loadTaskRecords() {
+        do { cloudJobs = try cloudRecordFile.load(CloudJob.self) }
+        catch { notice = L("云盘任务记录无法读取，已保护原文件。") }
+        do { deferredPendingRecords = try pendingRecordFile.load(PendingRecord.self) }
+        catch { notice = L("待解析记录无法读取，已保护原文件。") }
+        do {
+            removedRecords = try removedRecordFile.load(RemovedRecord.self).map { record in
+                var record = record
+                if record.moveResult == .pending { record.moveResult = .failed }
+                return record
+            }
+            committedRemoved = removedRecords
+        } catch { notice = L("回收站记录无法读取，已保护原文件。") }
     }
-    private func recordRemoval(_ item: Item, filesTrashed: Bool) {
-        let link = item.link.isEmpty ? (videoJobs.first { "\($0.id.uuidString)" == item.id }?.url ?? "") : item.link
-        removedRecords.insert(RemovedRecord(id: UUID().uuidString, title: item.title, origin: item.origin, link: link,
-                                            path: (item.location ?? item.file)?.path, size: item.total, removedAt: Date(),
-                                            filesTrashed: filesTrashed), at: 0)
-        if removedRecords.count > 500 { removedRecords.removeLast(removedRecords.count - 500) }
+
+    @discardableResult private func saveRemoved() -> Bool {
+        guard (try? removedRecordFile.save(removedRecords)) == true else {
+            removedRecords = committedRemoved
+            notice = L("回收站记录无法保存，已保留上一份记录。")
+            return false
+        }
+        committedRemoved = removedRecords
+        return true
+    }
+
+    private func linkForRemovedItem(_ item: Item) -> String {
+        item.link.isEmpty ? (videoJobs.first { $0.id.uuidString == item.id }?.url ?? "") : item.link
+    }
+
+    private func recordRemoval(_ item: Item, path: URL?, identity: FileIdentity?, moveResult: RemovedRecord.MoveResult) -> String? {
+        let link = linkForRemovedItem(item)
+        let key = UUID().uuidString
+        removedRecords.insert(RemovedRecord(id: key, title: item.title, origin: item.origin, link: link,
+                                            path: path?.path, size: item.total, removedAt: Date(),
+                                            filesTrashed: false, identity: identity, moveResult: moveResult), at: 0)
+
+        return saveRemoved() ? key : nil
+    }
+
+    private func updateMoveResult(_ outcome: RemovedRecord.MoveResult, for key: String) {
+        guard let i = removedRecords.firstIndex(where: { $0.id == key }) else { return }
+        removedRecords[i].moveResult = outcome
+        removedRecords[i].filesTrashed = outcome == .confirmed
         saveRemoved()
+        if outcome == .failed { notice = L("任务已移除，但未能将文件移到废纸篓") }
     }
+
     func redownload(_ r: RemovedRecord) {
         guard !r.link.isEmpty else { notice = L("这条记录没有保存链接，无法重新下载"); return }
         if LinkKind.isWeChatChannelShare(r.link) || LinkKind.baiduShareURL(r.link) != nil
             || LinkKind.quarkShareURL(r.link) != nil || LinkKind.alipanShareURL(r.link) != nil {
             request([r.link]); return
         }
-        removedRecords.removeAll { $0.id == r.id }; saveRemoved()
+        // 请求可能被取消或去重，保留原记录供用户再次操作。
         request([r.link])
     }
+    func revealRemovedRecord(_ r: RemovedRecord) {
+        guard let url = removedRecords.first(where: { $0.id == r.id })?.revealURL else {
+            notice = L("无法确认原文件位置")
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     func deleteRecord(_ r: RemovedRecord) { removedRecords.removeAll { $0.id == r.id }; saveRemoved() }
     func clearRecords() { removedRecords.removeAll(); saveRemoved() }
     private var rescuePrompted = Set<String>()
@@ -859,7 +941,7 @@ final class DownloadStore: ObservableObject {
     }
     private var seenClipboard = Set<String>()
     private var pollTask: Task<Void, Never>?
-    private let videosFile = EngineConfig.supportDir.appendingPathComponent("videos.json")
+    private var videoRecordFile = VideoRecordFile(url: EngineConfig.supportDir.appendingPathComponent("videos.json"))
 
     nonisolated static let panHosts: [(String, String)] = [("baidupcs.com", "百度网盘"), ("baidu.com", "百度网盘"), ("quark.cn", "夸克网盘"),
         ("aliyundrive", "阿里云盘"), ("alipan", "阿里云盘"), ("123pan", "123 云盘"), ("123684", "123 云盘"), ("189.cn", "天翼云盘"),
@@ -946,6 +1028,7 @@ final class DownloadStore: ObservableObject {
     let updates = UpdateChecker()
 
     init() {
+        loadTaskRecords()
         loadVideos()
         archives.onChange = { [weak self] in self?.rebuild() }
         archives.onNotice = { [weak self] text in self?.notice = text }
@@ -1021,7 +1104,8 @@ final class DownloadStore: ObservableObject {
         let running = engineItems.filter { $0.isActive && $0.status != .paused && !protectedEngineIDs.contains($0.id) }.compactMap { i -> String? in
             if case .engine(let id) = i.source { return id }; return nil
         }
-        UserDefaults.standard.set(running, forKey: "resumeOnLaunch")
+        let unresolved = UserDefaults.standard.stringArray(forKey: "resumeOnLaunch") ?? []
+        UserDefaults.standard.set(Set(unresolved).union(running).sorted(), forKey: "resumeOnLaunch")
         var floor: [String: Int64] = [:]
         // 取较大的：还在校验时退出，内核报的是校验进度，比真实已下的少
         for i in engineItems where i.isActive { floor[i.id] = max(i.downloaded, checkFloor[i.id] ?? 0) }
@@ -1037,29 +1121,49 @@ final class DownloadStore: ObservableObject {
         engineState = .starting
         engineSettled = false
         // App 带了新内核而旧内核还在跑：暂停→记下在下的→停旧的→换新的（start 里装）→续上
+        var allowReplacement = true
         if host.bundledEngineIsNewer, await host.client.isAlive() {
-            let tasks = (try? await host.client.tasks()) ?? []
-            let running = tasks.filter { ($0.status == "running" || $0.status == "ready" || $0.status == "wait") && !protectedEngineIDs.contains($0.id) }.map(\.id)
-            try? await host.client.pauseAll()
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            host.kill()
-            Self.promotePartFiles(tasks)
-            var resume = UserDefaults.standard.stringArray(forKey: "resumeOnLaunch") ?? []
-            resume.append(contentsOf: running.filter { !resume.contains($0) })
-            UserDefaults.standard.set(resume, forKey: "resumeOnLaunch")
+            do {
+                guard cloudRecordFile.canWrite else { throw EngineHandoff.Failure.incomplete }
+                let prefs = UserDefaults.standard
+                let recorded = Set(prefs.stringArray(forKey: "resumeOnLaunch") ?? [])
+                let known = Set(engineItems.filter(\.isActive).map(\.id)).union(recorded)
+                let tasks = try await EngineHandoff.prepare(known: known, protected: protectedEngineIDs,
+                    snapshot: { try await self.host.client.handoffSnapshot() },
+                    remember: { active in
+                        let ids = recorded.union(active)
+                        prefs.set(ids.sorted(), forKey: "resumeOnLaunch")
+                        return prefs.synchronize() && Set(prefs.stringArray(forKey: "resumeOnLaunch") ?? []) == ids
+                    },
+                    pause: {
+                        try await self.host.client.pauseAll()
+                        try await Task.sleep(for: .seconds(1))
+                    })
+                host.kill()
+                guard host.confirmedStopped else { throw EngineHandoff.Failure.notPaused }
+                Self.promotePartFiles(tasks)
+            } catch {
+                allowReplacement = false
+                notice = L("暂时无法确认原任务状态，已推迟更换下载内核。")
+            }
         }
-        switch await host.start() {
+        switch await host.start(allowReplacement: allowReplacement) {
         case .running:
             engineState = .running
             await host.client.applySettings(defaultDir: Folders.downloads.path)
             // 存在没插着的硬盘上的不续，等插上（diskMounted 通知）再续
             let ids = UserDefaults.standard.stringArray(forKey: "resumeOnLaunch") ?? []
-            if let tasks = try? await host.client.tasks() {
+            if let tasks = try? await host.client.handoffSnapshot() {
+                var retry = EngineHandoff.unconfirmed(Set(ids), in: tasks)
                 for t in tasks where ids.contains(t.id) && !protectedEngineIDs.contains(t.id) {
-                    if Self.volumeAvailable(t.meta.opts?.path) { try? await host.client.resume(t.id) } else { pausedForEject.insert(t.id) }
+                    if !Self.volumeAvailable(t.meta.opts?.path) { pausedForEject.insert(t.id); continue }
+                    guard t.status == "pause" else { continue }
+                    do { try await host.client.resume(t.id) }
+                    catch { retry.insert(t.id) }
                 }
-            }
-            UserDefaults.standard.removeObject(forKey: "resumeOnLaunch")
+                UserDefaults.standard.set(Array(retry), forKey: "resumeOnLaunch")
+                if !retry.isEmpty { notice = L("部分下载未能继续，请在任务列表中点继续。") }
+            } else if !ids.isEmpty { notice = L("暂时无法核对原任务，已保留续传记录。") }
             restorePending()
             for job in cloudJobs where job.taskID.isEmpty && job.pulling == nil {
                 cloudFailed(job.id, L("云盘提交中断"))
@@ -1887,7 +1991,9 @@ final class DownloadStore: ObservableObject {
             }
             var job = VideoJob(url: link, title: link, site: VideoSiteRunner.siteName(link), options: videoOptions ?? VideoOptions.current, outputDirectory: dir.path)
             if isLive { job.isLive = true }
-            videoJobs.append(job); saveVideos(); rebuild()
+            videoJobs.append(job)
+            guard saveVideos() else { videoJobs.removeLast(); return }
+            rebuild()
             selectedID = job.id.uuidString
             notice = isLive
                 ? String(localized: "已开始录制：\(L(VideoSiteRunner.siteName(link))) 直播")
@@ -1911,7 +2017,12 @@ final class DownloadStore: ObservableObject {
             pendingRecords[placeholder.id] = PendingRecord(link: link, headers: headers, name: name, dir: dir.path, selectFiles: chosenFiles, originLink: originLink,
                                                           carryDownloaded: carry?.downloaded, carryTotal: carry?.total, title: givenTitle,
                                                           verifyExisting: verifyExisting, replacingThunderID: replacingThunderID)
-            savePending()
+            guard savePending() else {
+                pendingRecords[placeholder.id] = nil
+                pending.removeAll { $0.id == placeholder.id }
+                rebuild()
+                return
+            }
             selectedID = placeholder.id
             notice = String(localized: "已添加：\(placeholder.title)")
             if showWindow { presentActiveWindow() }
@@ -2101,39 +2212,104 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    /// 移除任务；moveFiles 为真时把文件移到废纸篓（不直接删除）
+    /// 只移走能确认属于任务的文件或目录，避开共享下载目录。
+    static func removalTarget(for item: Item) -> URL? {
+        if item.fileGone { return nil }
+        if case .pending = item.source { return nil }
+        if case .cloud = item.source { return nil }
+        let fallback: URL?
+        if case .thunder = item.source, item.location?.lastPathComponent == item.rawTitle {
+            fallback = item.location
+        } else { fallback = nil }
+        guard let file = item.file ?? fallback else { return nil }
+        let root = file.standardizedFileURL.resolvingSymlinksInPath()
+        let protected = [Folders.videos, Folders.movies, Folders.others, Folders.downloads,
+                         FileManager.default.homeDirectoryForCurrentUser, EngineConfig.supportDir]
+        if protected.contains(where: { $0.standardizedFileURL.resolvingSymlinksInPath().path == root.path })
+            || root.pathComponents.count < 3 { return nil }
+        if case .video = item.source {
+            let target = videoTrashTarget(for: file)
+            let folder = target.standardizedFileURL.resolvingSymlinksInPath()
+            return protected.contains { $0.standardizedFileURL.resolvingSymlinksInPath().path == folder.path } ? file : target
+        }
+        if let location = item.location {
+            let directory = location.standardizedFileURL.resolvingSymlinksInPath()
+            let trusted = !protected.contains(where: { $0.standardizedFileURL.resolvingSymlinksInPath().path == directory.path })
+                && directory.pathComponents.count >= 3
+            // 旧记录可能只留下公共目录，需同时核对目录名和主文件。
+            let knownDirectory = directory.lastPathComponent == item.rawTitle
+            if trusted && (directory.path == root.path || (root.path.hasPrefix(directory.path + "/") && knownDirectory)) {
+                return location
+            }
+        }
+        return file
+    }
+
+    /// 移除任务后，等系统确认指定文件的移动结果。
+    private var removingIDs = Set<String>()
     func remove(_ item: Item, moveFiles: Bool) {
-        let file = item.location ?? item.file
-        if case .pending = item.source {} else { recordRemoval(item, filesTrashed: moveFiles) }
+        if case .pending = item.source { dropPending(item.id); rebuild(); return }
+        guard !removingIDs.contains(item.id),
+              let item = items.first(where: { $0.id == item.id && $0.source == item.source }) else { return }
+        let target = Self.removalTarget(for: item)
+        let originalIdentity = target.flatMap(FileIdentity.at)
+        // 先写入回收站记录，任务移除失败时撤回。
+        guard let key = recordRemoval(item, path: target, identity: originalIdentity,
+                                      moveResult: moveFiles ? .pending : .notRequested) else { return }
+        removingIDs.insert(item.id)
+        func rollbackRemoval() {
+            removingIDs.remove(item.id)
+            removedRecords.removeAll { $0.id == key }
+            if saveRemoved() { notice = L("没有移除这条任务，文件未更改") }
+        }
+        func finishRemoval() {
+            removingIDs.remove(item.id)
+            if removedRecords.count > 500, removingIDs.isEmpty {
+                removedRecords.removeLast(removedRecords.count - 500)
+                saveRemoved()
+            }
+            guard moveFiles else { return }
+            guard let target, let originalIdentity, originalIdentity == FileIdentity.at(target) else {
+                updateMoveResult(.failed, for: key); return
+            }
+            NSWorkspace.shared.recycle([target]) { [weak self] moved, error in
+                let confirmed = error == nil && moved.count == 1 && moved.keys.first?.standardizedFileURL == target.standardizedFileURL
+                    && FileIdentity.at(target) != originalIdentity
+                Task { @MainActor [weak self] in self?.updateMoveResult(confirmed ? .confirmed : .failed, for: key) }
+            }
+        }
         switch item.source {
         case .engine(let id):
             Task {
-                try? await host.client.delete(id, withFiles: false)
-                if moveFiles, let f = file { Self.trash(f) }
-                await poll()
+                do {
+                    try await host.client.delete(id, withFiles: false)
+                    finishRemoval()
+                    await poll()
+                } catch { rollbackRemoval() }
             }
         case .archive(let id):
-            archives.remove(id)
-            if moveFiles, let f = file { Self.trash(f) }
+            archives.remove(id); finishRemoval()
         case .baidu(let id):
-            baiduDownloads.remove(id)
-            if moveFiles, let f = file { Self.trash(f) }
+            baiduDownloads.remove(id); finishRemoval()
         case .video(let id):
+            let old = videoJobs
+            videoJobs.removeAll { $0.id == id }
+            guard saveVideos() else { videoJobs = old; rollbackRemoval(); return }
             videoRunner.cancel(id)
             weChatTasks.removeValue(forKey: id)?.cancel()
-            videoJobs.removeAll { $0.id == id }; saveVideos()
-            if moveFiles, let f = file { Self.trash(Self.videoTrashTarget(for: f)) }
-            rebuild()
+            finishRemoval(); rebuild()
         case .pending:
-            dropPending(item.id); rebuild()
+            return
         case .thunder(let id):
-            // 迅雷那边的任务请在迅雷里管；这里只是不再显示，选了就把文件移到废纸篓
-            if moveFiles, let f = file { Self.trash(f) }
-            forgetThunder(id)
+            forgetThunder(id); finishRemoval()
         case .cloud(let id):
             // 不再等云端；原来暂停着的 BT 任务一并移除
-            if let e = cloudJobs.first(where: { $0.id == id })?.engineID { Task { try? await host.client.delete(e, withFiles: false); await poll() } }
-            cloudJobs.removeAll { $0.id == id }; saveCloud(); rebuild()
+            let old = cloudJobs
+            let engineID = old.first(where: { $0.id == id })?.engineID
+            cloudJobs.removeAll { $0.id == id }
+            guard saveCloud() else { cloudJobs = old; rollbackRemoval(); return }
+            if let e = engineID { Task { try? await host.client.delete(e, withFiles: false); await poll() } }
+            finishRemoval(); rebuild()
         }
     }
 
@@ -3263,12 +3439,15 @@ final class DownloadStore: ObservableObject {
         if let existing = existingWeChatItem(share) {
             reveal(existing: existing); return
         }
+        let previousJobs = videoJobs
         if let index = videoJobs.firstIndex(where: { $0.state == .failed && WeChatHandoff.canonicalShare($0.url) == share }) {
             videoJobs.remove(at: index)
         }
         var job = VideoJob(url: share, title: title.isEmpty ? L("微信视频号") : title, site: "微信视频号")
         job.stage = .preparing
-        videoJobs.append(job); saveVideos(); rebuild(); selectedID = job.id.uuidString
+        videoJobs.append(job)
+        guard saveVideos() else { videoJobs = previousJobs; return }
+        rebuild(); selectedID = job.id.uuidString
         presentActiveWindow()
         let initial = job
         weChatTasks[job.id] = Task { [weak self] in
@@ -3350,8 +3529,9 @@ final class DownloadStore: ObservableObject {
     }
 
     private func loadVideos() {
-        guard let data = try? Data(contentsOf: videosFile),
-              let list = try? JSONDecoder().decode([VideoJob].self, from: data) else { return }
+        let list: [VideoJob]
+        do { list = try videoRecordFile.load(VideoJob.self) }
+        catch { notice = L("无法读取视频下载记录，原记录已保留。普通下载不受影响。"); return }
         // 上次没下完的进程已经不在了，标成失败让用户重试
         videoJobs = list.map { saved in
             var job = saved
@@ -3368,8 +3548,12 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    private func saveVideos() {
-        if let data = try? JSONEncoder().encode(videoJobs) { try? PrivateFile.write(data, to: videosFile) }
+    @discardableResult private func saveVideos() -> Bool {
+        guard (try? videoRecordFile.save(videoJobs)) == true else {
+            notice = L("视频任务记录无法保存，已保留原文件。")
+            return false
+        }
+        return true
     }
 
     func retry(_ item: Item, videoHeaders: [String: String] = [:]) {
@@ -3605,10 +3789,6 @@ final class DownloadStore: ObservableObject {
             return videoURL
         }
         return parent
-    }
-
-    static func trash(_ url: URL) {
-        NSWorkspace.shared.recycle([url]) { _, _ in }
     }
 }
 

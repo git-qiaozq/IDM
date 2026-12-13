@@ -130,6 +130,12 @@ final class EngineClient: @unchecked Sendable {
 
     func tasks() async throws -> [EngineTask] { try await call("GET", "tasks") ?? [] }
 
+    /// 交接需要明确的列表；缺失 data 不能当成没有旧任务。
+    func handoffSnapshot() async throws -> [EngineTask] {
+        guard let tasks: [EngineTask] = try await call("GET", "tasks") else { throw EngineHandoff.Failure.incomplete }
+        return tasks
+    }
+
     /// 解析链接拿文件列表（磁力要先从网络拿到种子信息，可能要等一会）。
     /// 直链带上和真正下载时一样的代理、浏览器请求头，否则要登录 / 防盗链 / 境外的链接在这一步就失败；
     /// 直链用 probe=1（内核补丁）：只要名字和大小，不在后台把整个文件预下载一遍
@@ -228,19 +234,43 @@ final class EngineHost: @unchecked Sendable {
         return a != b
     }
 
-    /// 换上 App 里带的内核（调用前内核要已停）
-    func installBundledEngine() {
-        guard let bundled = Bundle.main.resourceURL?.appendingPathComponent("gopeed") else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: EngineConfig.engineDir, withIntermediateDirectories: true)
-        try? fm.removeItem(at: EngineConfig.binary)
-        try? fm.copyItem(at: bundled, to: EngineConfig.binary)
+    /// API 暂无应答不等于进程已停。仅退出码 1 表示没有匹配；其他错误一律不放行。
+    var confirmedStopped: Bool {
+        if process?.isRunning == true { return false }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        check.arguments = ["-f", EngineConfig.binary.path]
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        do { try check.run(); check.waitUntilExit() } catch { return false }
+        return check.terminationReason == .exit && check.terminationStatus == 1
     }
 
-    func start() async -> StartResult {
+    func start(allowReplacement: Bool = true) async -> StartResult {
         if await client.isAlive() { return .running }
+        guard allowReplacement else { return .failed(L("暂时无法确认原任务状态，已推迟更换下载内核。")) }
         migrateFromDisk()
-        if bundledEngineIsNewer { installBundledEngine() }
+        guard bundledEngineIsNewer else { return await launchInstalled() }
+        guard confirmedStopped, !Task.isCancelled,
+              let bundled = Bundle.main.resourceURL?.appendingPathComponent("gopeed") else {
+            return .failed(L("暂时无法确认原任务状态，已推迟更换下载内核。"))
+        }
+        do {
+            let change = try EngineHandoff.deploy(from: bundled, to: EngineConfig.binary)
+            let result = await launchInstalled()
+            switch result {
+            case .running: change.commit()
+            case .failed:
+                // 进程仍在运行时不碰文件，保留暂存的旧内核供核查。
+                if confirmedStopped { try change.rollback() }
+            }
+            return result
+        } catch {
+            return .failed(L("未能安全更新下载内核，请检查磁盘空间和文件权限后重试。"))
+        }
+    }
+
+    private func launchInstalled() async -> StartResult {
         guard FileManager.default.isExecutableFile(atPath: EngineConfig.binary.path) else { return .failed(L("内核程序缺失")) }
         let dataDir = EngineConfig.engineDir.appendingPathComponent("data")
         try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)

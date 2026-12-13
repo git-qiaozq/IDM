@@ -1194,3 +1194,23 @@
 "百度账号授权已失效，请重新登录。" = "Baidu Netdisk authorization has expired. Please sign in again.";
 "完成百度账号登录授权后，会自动重新加载分享文件清单。" = "File list will reload automatically after you sign in to Baidu Netdisk.";
 "用 IDM 直接下载需要先安装百度官方 bdpan 组件并授权登录百度账号，也可以在百度网盘分享页选择文件下载。" = "Install the official bdpan tool and sign in to your Baidu account to download directly in IDM, or open the share page in your browser.";
+
+"云盘任务记录无法保存，原文件已保留。" = "Couldn’t save cloud tasks. The original file is unchanged.";
+"云盘任务记录无法读取，已保护原文件。" = "Couldn’t read cloud tasks. The original file is protected.";
+"任务已移除，但未能将文件移到废纸篓" = "Task removed; the file could not be moved to Trash";
+"回收站记录无法保存，已保留上一份记录。" = "Couldn’t save Trash history. The previous records are unchanged.";
+"回收站记录无法读取，已保护原文件。" = "Couldn’t read Trash history. The original file is protected.";
+"待解析任务记录无法保存，已保留原记录。" = "Couldn’t save pending tasks. The previous records are unchanged.";
+"待解析记录无法读取，已保护原文件。" = "Couldn’t read pending tasks. The original file is protected.";
+"无法确认原文件位置" = "The original file can’t be verified.";
+"无法读取视频下载记录，原记录已保留。普通下载不受影响。" = "Video download history could not be read. The original file was kept. Regular downloads are unaffected.";
+"旧记录，文件位置未核实" = "Older record; file location not verified";
+"暂时无法核对原任务，已保留续传记录。" = "Unable to check your previous tasks. Resume information has been kept.";
+"暂时无法确认原任务状态，已推迟更换下载内核。" = "Previous tasks could not be verified. The engine update has been deferred.";
+"未在原位置找到文件" = "File not found at the original location";
+"未确认移到废纸篓" = "Move to Trash not confirmed";
+"未能安全更新下载内核，请检查磁盘空间和文件权限后重试。" = "The download engine could not be updated safely. Check free space and file permissions, then try again.";
+"正在移到废纸篓…" = "Moving to Trash…";
+"没有移除这条任务，文件未更改" = "The task wasn’t removed. The file was not changed.";
+"视频任务记录无法保存，已保留原文件。" = "Couldn’t save video tasks. The original file is unchanged.";
+"部分下载未能继续，请在任务列表中点继续。" = "Some downloads couldn’t resume. Select Resume in the task list.";

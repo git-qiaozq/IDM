@@ -105,14 +105,6 @@ struct VideoJob: Codable, Identifiable {
 enum MediaRuntime {
     static let binDir = EngineConfig.supportDir.appendingPathComponent("bin", isDirectory: true)
 
-    private static var archSuffix: String {
-        #if arch(arm64)
-        return "arm64"
-        #else
-        return "x64"
-        #endif
-    }
-
     private static var denoTriple: String {
         #if arch(arm64)
         return "aarch64-apple-darwin"
@@ -121,23 +113,8 @@ enum MediaRuntime {
         #endif
     }
 
-    static var ffmpegPath: String? {
-        let fm = FileManager.default
-        return [
-            binDir.appendingPathComponent("ffmpeg").path,
-            "/opt/homebrew/bin/ffmpeg",
-            "/usr/local/bin/ffmpeg",
-        ].first { fm.isExecutableFile(atPath: $0) }
-    }
-
-    static var ffprobePath: String? {
-        let fm = FileManager.default
-        return [
-            binDir.appendingPathComponent("ffprobe").path,
-            "/opt/homebrew/bin/ffprobe",
-            "/usr/local/bin/ffprobe",
-        ].first { fm.isExecutableFile(atPath: $0) }
-    }
+    static var ffmpegPath: String? { VerifiedFFmpeg.cache.current(in: binDir)?.ffmpeg }
+    static var ffprobePath: String? { VerifiedFFmpeg.cache.current(in: binDir)?.ffprobe }
 
     static var denoPath: String? {
         let fm = FileManager.default
@@ -165,7 +142,7 @@ enum MediaRuntime {
         private var jsTask: Task<Bool, Never>?
 
         func ensureFFmpeg() async -> Bool {
-            if MediaRuntime.ffmpegPath != nil { return true }
+            if VerifiedFFmpeg.cache.current(in: binDir, refresh: true) != nil { return true }
             if let existing = ffmpegTask { return await existing.value }
             let task = Task { await MediaRuntime.installFFmpeg() }
             ffmpegTask = task
@@ -212,21 +189,13 @@ enum MediaRuntime {
     }
 
     private static func installFFmpeg() async -> Bool {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: binDir, withIntermediateDirectories: true)
-        let ffmpegDest = binDir.appendingPathComponent("ffmpeg")
-        let ffprobeDest = binDir.appendingPathComponent("ffprobe")
-        let okMain = await downloadGunzipWithMirrors(
-            from: "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-\(archSuffix).gz",
-            to: ffmpegDest,
-            verifyArgs: ["-version"]
-        )
-        let okProbe = await downloadGunzipWithMirrors(
-            from: "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-\(archSuffix).gz",
-            to: ffprobeDest,
-            verifyArgs: ["-version"]
-        )
-        return okMain && okProbe && ffmpegPath != nil && ffprobePath != nil
+        let cfg = LocalProxy.configuration(for: VerifiedFFmpeg.base)
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 120
+        let session = URLSession(configuration: cfg, delegate: MediaToolIntegrity.FixedSource(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        guard await VerifiedFFmpeg.install(into: binDir, session: session) else { return false }
+        return VerifiedFFmpeg.cache.current(in: binDir, refresh: true) != nil
     }
 
     private static func installDeno() async -> Bool {
@@ -281,48 +250,6 @@ enum MediaRuntime {
         return list
     }
 
-    private static func downloadGunzipWithMirrors(from raw: String, to destination: URL, verifyArgs: [String]) async -> Bool {
-        for candidate in candidateDownloadURLs(for: raw) {
-            if await downloadGunzip(from: candidate, to: destination, verifyArgs: verifyArgs) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func downloadGunzip(from url: URL, to destination: URL, verifyArgs: [String]) async -> Bool {
-        let fm = FileManager.default
-        let cfg = LocalProxy.configuration(for: url)
-        cfg.timeoutIntervalForRequest = 20
-        cfg.timeoutIntervalForResource = 120
-        let session = URLSession(configuration: cfg)
-        defer { session.finishTasksAndInvalidate() }
-        guard let (gzFile, resp) = try? await session.download(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
-        defer { try? fm.removeItem(at: gzFile) }
-        let tmp = destination.deletingLastPathComponent().appendingPathComponent(".\(destination.lastPathComponent).tmp-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: tmp) }
-        let gunzip = Process()
-        gunzip.executableURL = URL(fileURLWithPath: "/usr/bin/gunzip")
-        gunzip.arguments = ["-c", gzFile.path]
-        fm.createFile(atPath: tmp.path, contents: nil, attributes: [.posixPermissions: 0o755])
-        guard let handle = try? FileHandle(forWritingTo: tmp) else { return false }
-        gunzip.standardOutput = handle
-        gunzip.standardError = FileHandle.nullDevice
-        guard (try? gunzip.run()) != nil else { try? handle.close(); return false }
-        gunzip.waitUntilExit()
-        try? handle.close()
-        guard gunzip.terminationStatus == 0,
-              let size = try? fm.attributesOfItem(atPath: tmp.path)[.size] as? Int64, size > 1_000_000 else {
-            return false
-        }
-        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmp.path)
-        guard prepareAndVerifyBinary(at: tmp, args: verifyArgs) else { return false }
-        if fm.fileExists(atPath: destination.path) { _ = try? fm.replaceItemAt(destination, withItemAt: tmp) }
-        else { try? fm.moveItem(at: tmp, to: destination) }
-        return fm.isExecutableFile(atPath: destination.path)
-    }
-
     /// 清除隔离属性并实测可执行文件能否正常启动；Apple Silicon 若因签名被拒则自动 ad-hoc 签名后复测
     private static func prepareAndVerifyBinary(at url: URL, args: [String]) -> Bool {
         let strip = Process()
@@ -358,10 +285,7 @@ enum MediaRuntime {
     }
 }
 
-/// App 自带一份 yt-dlp，放在配置目录、每周检查新版。视频站改版快，旧版会直接失效
-/// （2026-10-27 实测：brew 里 2025-04 版下 B 站报 412，最新版不登录可下 1080P）。
-/// 用官方「目录版」yt-dlp_macos.zip：单文件版 yt-dlp_macos 每次启动都要解包到临时目录、系统再扫一遍，
-/// 10-29 实测每条视频白等 16 秒；目录版只有装好后第一次 16 秒，之后 0.3 秒。目录版不支持 -U，更新靠重新下载。
+/// 安装包自带已校验的目录版。新版本验证通过后单独启用，旧缓存保留在原处。
 enum YtDlp {
     /// yt-dlp 报的是没连上（超时、解析不了域名、握手失败等）
     static func isConnectionError(_ error: String?) -> Bool {
@@ -370,105 +294,33 @@ enum YtDlp {
                 "name or service not known", "failed to resolve", "unable to connect", "handshake", "remote end closed"].contains { lower.contains($0) }
     }
 
-    static let dir = EngineConfig.supportDir.appendingPathComponent("bin/yt-dlp_macos")
-    static let bundled = dir.appendingPathComponent("yt-dlp_macos")
-    static var packaged: URL? { Bundle.main.resourceURL?.appendingPathComponent("yt-dlp_macos/yt-dlp_macos") }
-    static let legacy = EngineConfig.supportDir.appendingPathComponent("bin/yt-dlp")   // 0.14 及以前的单文件版
-    static let latestRelease = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/latest")!
-
+    private static var packaged: URL? { Bundle.main.resourceURL?.appendingPathComponent("yt-dlp_macos/yt-dlp_macos") }
     private static let packagedVersion = Bundle.main.resourceURL
         .flatMap { try? String(contentsOf: $0.appendingPathComponent("yt-dlp-version.txt"), encoding: .utf8) }?
         .trimmingCharacters(in: .whitespacesAndNewlines)
 
-    static var isAvailable: Bool {
-        let fm = FileManager.default
-        if packaged.map({ fm.isExecutableFile(atPath: $0.path) }) == true { return true }
-        return [bundled.path, legacy.path, "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"].contains {
-            fm.isExecutableFile(atPath: $0)
-        }
-    }
+    static var isAvailable: Bool { path != nil }
 
     static var path: String? {
-        let fm = FileManager.default
-        let embedded = packaged.flatMap { fm.isExecutableFile(atPath: $0.path) ? $0.path : nil }
-        if fm.isExecutableFile(atPath: bundled.path) {
-            if let embedded, let packagedVersion,
-               run(["--version"]).map({ isOlder($0, than: packagedVersion) }) ?? true {
-                return embedded
-            }
-            return bundled.path
-        }
-        return embedded ?? ([legacy.path, "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"].first {
-            fm.isExecutableFile(atPath: $0)
-        })
+        [VerifiedYtDlp.selected.path, packaged?.path].compactMap { $0 }
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     static func isOlder(_ current: String, than candidate: String) -> Bool {
         current.compare(candidate, options: .numeric) == .orderedAscending
     }
 
-    /// 只有查到有效版本时才记录检查时间，避免 GitHub 请求失败后继续用旧版等一周。
+    /// 先恢复上次已验证的新版本；查询失败不记成功时间、不改当前目录。
     static func ensureFresh() async {
-        let fm = FileManager.default
-        let installedVersion = run(["--version"])
-        let modified = (try? fm.attributesOfItem(atPath: bundled.path)[.modificationDate] as? Date) ?? .distantPast
-        let embeddedIsNewer = packagedVersion.map { version in
-            installedVersion.map { isOlder($0, than: version) } ?? true
-        } ?? false
-        guard embeddedIsNewer || Date().timeIntervalSince(modified) > 7 * 86400 else { return }
-        let session = URLSession(configuration: LocalProxy.configuration(for: latestRelease))
+        guard let fallback = packagedVersion, VerifiedYtDlp.validTag(fallback) else { return }
+        let cfg = LocalProxy.configuration(for: VerifiedYtDlp.api)
+        cfg.httpShouldSetCookies = false
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 180
+        let session = URLSession(configuration: cfg, delegate: VerifiedYtDlp.GitHubOnly(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: latestRelease, timeoutInterval: 15)
-        request.httpMethod = "HEAD"
-        guard let (_, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let release = http.url, release.host == "github.com",
-              release.deletingLastPathComponent().path == "/yt-dlp/yt-dlp/releases/tag",
-              release.lastPathComponent.range(of: #"^\d{4}\.\d{2}\.\d{2}$"#, options: .regularExpression) != nil else { return }
-        let tag = release.lastPathComponent
-        if let installedVersion, !isOlder(installedVersion, than: tag) {
-            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: bundled.path)
-        } else if packagedVersion.map({ !isOlder(tag, than: $0) }) ?? true {
-            await install(version: tag)
-        }
-    }
-
-    /// 下载目录版、解压后整个换上；成功后删掉旧的单文件版，并空跑一次让系统先扫描完（否则第一条视频要多等 16 秒）
-    private static func install(version: String) async {
-        let fm = FileManager.default
-        let download = URL(string: "https://github.com/yt-dlp/yt-dlp/releases/download/\(version)/yt-dlp_macos.zip")!
-        let session = URLSession(configuration: LocalProxy.configuration(for: download))
-        defer { session.finishTasksAndInvalidate() }
-        guard let (zip, resp) = try? await session.download(from: download),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-        let staging = dir.deletingLastPathComponent().appendingPathComponent(".yt-dlp-new")
-        try? fm.removeItem(at: staging)
-        let unzip = Process()
-        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        unzip.arguments = ["-x", "-k", zip.path, staging.path]
-        defer { try? fm.removeItem(at: zip) }
-        guard (try? unzip.run()) != nil else { return }
-        unzip.waitUntilExit()
-        let exe = staging.appendingPathComponent("yt-dlp_macos")
-        guard unzip.terminationStatus == 0, fm.fileExists(atPath: exe.path) else { try? fm.removeItem(at: staging); return }
-        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
-        try? fm.removeItem(at: dir)
-        guard (try? fm.moveItem(at: staging, to: dir)) != nil else { return }
-        try? fm.removeItem(at: legacy)
-        _ = run(["--version"])
-    }
-
-    /// 同步跑一次，返回去掉首尾空白的输出
-    @discardableResult
-    static func run(_ args: [String]) -> String? {
-        let p = Process()
-        p.executableURL = bundled
-        p.arguments = args
-        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let verified = MediaRuntime.binDir.appendingPathComponent("checked-yt-dlp", isDirectory: true)
+        await VerifiedYtDlp.Checker.shared.check(in: verified, fallback: fallback, session: session)
     }
 }
 
@@ -837,6 +689,8 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
         if let ffmpeg = MediaRuntime.ffmpegPath {
             args += ["--ffmpeg-location", URL(fileURLWithPath: ffmpeg).deletingLastPathComponent().path]
+        } else if !args.contains("--ignore-config") {
+            args.append("--ignore-config")
         }
         if let js = MediaRuntime.jsRuntimeArgument {
             args += ["--js-runtimes", js]
@@ -848,7 +702,8 @@ final class VideoSiteRunner: @unchecked Sendable {
     private func downloadAttempt(_ bin: String, job: VideoJob, into dir: URL, options: VideoOptions,
                                  common: [String], state: JobState, subtitleConfig: SubtitlePolishConfig,
                                  retry: RetryPolicy, update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
-        var arguments = options.arguments(for: job.url)
+        let hasFFmpeg = common.contains("--ffmpeg-location")
+        var arguments = options.arguments(for: job.url, hasFFmpeg: hasFFmpeg)
         let input = ["--", job.url]
         let output = ["-P", dir.path, "-o", options.outputTemplate]
         let wantsSubtitles = Self.isYouTube(job.url) && options.subtitles && !options.audioOnly
@@ -866,7 +721,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             let subtitles = Self.youtubeSubtitleArguments(metadata: status.data)
             arguments += subtitles
             // AI 翻译使用外挂字幕，避免播放器优先使用内嵌的英文轨。
-            if !subtitles.isEmpty && options.subtitleMode != .translate && Thumbnails.ffmpeg != nil {
+            if !subtitles.isEmpty && options.subtitleMode != .translate && hasFFmpeg {
                 arguments += ["--embed-subs"]
             }
             let destination = subtitles.isEmpty ? ["-P", dir.path, "-o", options.withoutSubtitles.outputTemplate] : output
@@ -1017,13 +872,7 @@ final class VideoSiteRunner: @unchecked Sendable {
     private func ensureMacCompatibleMP4(video: URL, id: UUID, state: JobState, finished: VideoJob, update: @escaping @Sendable (VideoJob) -> Void) {
         guard video.pathExtension.lowercased() == "mp4", let ffmpeg = Thumbnails.ffmpeg else { return }
         let fm = FileManager.default
-        let ffprobeCandidates = [
-            MediaRuntime.ffprobePath,
-            URL(fileURLWithPath: ffmpeg).deletingLastPathComponent().appendingPathComponent("ffprobe").path,
-            "/opt/homebrew/bin/ffprobe",
-            "/usr/local/bin/ffprobe",
-        ].compactMap { $0 }
-        guard let ffprobe = ffprobeCandidates.first(where: fm.isExecutableFile(atPath:)),
+        guard let ffprobe = MediaRuntime.ffprobePath,
               let origSize = try? video.resourceValues(forKeys: [.fileSizeKey]).fileSize, origSize >= 65_536 else { return }
         guard let probe = try? run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1:nk=1", video.path],
                                    id: id, state: state, output: nil),
@@ -1059,7 +908,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: bin)
         process.arguments = args
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "\(MediaRuntime.binDir.path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        env["PATH"] = "/usr/bin:/bin"
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         let stdout = Pipe()
