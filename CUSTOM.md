@@ -45,34 +45,76 @@ IDM 按目标域名或 IP 地址分流。已识别的国内站点、内网地址
 
 此操作会保留工作区、暂存区和 `main` 上的提交，包括尚未推送的改动。去掉 `--push` 只更新本地分支。如本地或 fork 的 `upstream` 有独立提交，脚本会停止，保留这些提交。
 
-## 查看差异与按需合并
+## 评审和选择官方更新
 
-以下命令只预览官方更新。
+运行 `./script/sync_upstream.py` 获取官方最新提交并预览。只想查看本地已经获取的版本时，下面三个命令都不会联网更新 Git 分支。
 
 ```sh
-./script/sync_upstream.py
+./script/sync_upstream.py --analyze
+./script/sync_upstream.py --recommend
+./script/sync_upstream.py --history
 ```
 
-脚本会列出尚未合入 `main` 的官方提交和本地改动文件。要看两侧的具体差异，分别执行以下命令。
+先看所有待评审项，再重点看 P0 至 P2 的候选修复和优化。优先级根据提交标题和文件范围初筛。合并提交按相对第一父提交的净变化计一次。同文件的前置改动值得核对，跨文件依赖还要读代码和测试。使用报告里的官方提交号，至少填 7 位。
+
+### 移植一个或多个修复
+
+将下面的占位符换成实际提交号。预演从已提交的 `main` 开始，使用临时 Git 索引检查冲突，不触碰当前暂存区，不运行测试。选定后在干净的 `main` 上执行移植。
+
+```sh
+./script/sync_upstream.py --preview-port <提交号>
+./script/sync_upstream.py --port <提交号> --reason '说明选择这项修复的原因'
+```
+
+多个提交号用空格分开。脚本在仓库旁创建独立工作树，按官方顺序逐项移植、测试、提交。每个提交对应一个官方来源。Windows 专属文件、官方版本号、更新记录和本地维护规则不自动带入。完整版扩展有改动时递增本地扩展版本。主程序版本和本机安装保持原样。
+
+如果同一个提交改了多个功能，可以用 `--paths` 只取指定文件，或者加 `--stage-only` 停在暂存区按代码块拆分。例如只选视频解析和对应的测试：
+
+```sh
+./script/sync_upstream.py --preview-port <提交号> --paths Sources/IDM/VideoSite.swift Tests/IDMTests/VideoSiteTests.swift
+./script/sync_upstream.py --port <提交号> --paths Sources/IDM/VideoSite.swift Tests/IDMTests/VideoSiteTests.swift --stage-only
+```
+
+遇到冲突、需人工复核的文档、应用身份改动或测试失败时，到脚本打印的移植工作树检查 `git status` 和 `git diff --cached`，只保留需要的改动。解决后用 `git add` 暂存并在该工作树运行 `./script/sync_upstream.py --continue-port`。此流程使用补丁，无需执行 `git merge --abort`。
+
+### 审查并合入
+
+回到原工作区，使用脚本打印的分支名。核对代理、应用身份、升级来源、高级设置、视频悬浮按钮及下载流程，检查是否存在漏掉的依赖。
+
+```sh
+git diff main...port/<编号>
+./script/sync_upstream.py --finish-port port/<编号>
+```
+
+脚本核对两个工作区和分支起点，复测通过后快进本地 `main` 并移除临时工作树及分支。若主线已前进，会保留现场供重新评估。需要推送时单独执行 `git push origin main`。安装时按下节单独更新开发版。
+
+### 跟踪已评审和暂缓的更新
+
+镜像进度取自 Git 引用。评审进度只到连续有决定的最后一项，跳过中间的提交去移植后续修复不会漏报。移植记录随代码一起合入，另有决定时用 `--record` 在干净的 `main` 上追加记录并生成本地提交。例如：
+
+```sh
+./script/sync_upstream.py --record <官方提交号> --status deferred --reason '等待前置组件兼容'
+./script/sync_upstream.py --record <官方提交号> --status ported --local-commit <本地提交号> --reason '手工适配并通过回归'
+```
+
+首次记录时创建 `docs/upstream-history.jsonl`。历史可随仓库同步，脚本用引入记录的提交或显式指定的本地提交建立对应关系。部分移植、暂缓、已回退的提交继续显示在待跟进清单中。状态说明和保护清单见 [AGENTS.md](AGENTS.md)。
+
+## 全量合并
+
+仅在明确需要整个官方版本时使用。全量合并会考虑镜像里的所有改动，包括选择性评审时暂缓或忽略的项目。先预演并检查两侧差异。
 
 ```sh
 git diff main...upstream/master
 git diff upstream/master...main
 ```
 
-只有决定将官方改动合入主线后，才在干净的 `main` 分支执行以下命令。
-
-```sh
-./script/sync_upstream.py --merge --push
-```
-
-脚本将官方代码合入 `main` 并运行测试，成功后生成保留双方历史的合并提交。随后快进 `upstream`，最后将两个分支一起推送到 `origin`。去掉 `--push` 可以只更新本地。本机正在使用的应用会保持原样。
+确认后在干净的 `main` 上执行 `./script/sync_upstream.py --merge`，如需同步两条分支到 fork 再加 `--push`。脚本保留官方提交历史，排除明确的 Windows 专属路径。遇到冲突或需要人工复核的改动时停止并保留现场。
 
 ## 更新本机安装
 
 IDM 只查询[本项目的发布记录](https://github.com/git-qiaozq/IDM/releases)。开发版只提供发布说明，未发布正式版时可查看本机记录。单独更新本机开发版时，在 `main` 上按 [开发版安装说明](AGENTS.md) 更新版本、记录改动并测试，运行 `./script/build_app.sh --install-dev` 即可。
 
-需要合并、安装并推送时，在同一条命令中加入 `--install` 和本次用户能感知的中英文更新说明。下面的两段文字需要按本次实际变更填写。
+仅在需要全量合并、安装并推送时，在同一条命令中加入 `--install` 和本次用户能感知的中英文更新说明。下面的两段文字需要按本次实际变更填写。
 
 ```sh
 ./script/sync_upstream.py --merge --push --install '本次中文更新说明' 'Release note in English'
@@ -82,7 +124,7 @@ IDM 只查询[本项目的发布记录](https://github.com/git-qiaozq/IDM/releas
 
 完整 Xcode 可运行所有 Swift 测试。仅有命令行工具且缺少 XCTest 时，`./script/test_custom.sh` 会明确提示并运行 Swift Testing 测试。首次在 Apple 芯片 Mac 上构建时，会在本地缓存中准备下载内核和相关工具。可用 `python3 Tests/sync_upstream_test.py` 在临时仓库演练同步。
 
-## 遇到冲突
+## 全量合并遇到冲突
 
 - 版本号不同、双方各自在日志顶部新增记录时，脚本会保留定制记录并合入官方日志。合并源码不会改变上一次安装的定制版号。
 - 其他冲突会保留合并现场。用 `git status` 查看冲突文件。解决后执行 `git add <已解决的文件>` 和 `./script/test_custom.sh`，测试通过再用中文提交。要放弃本次合并，可在提交前执行 `git merge --abort`。
