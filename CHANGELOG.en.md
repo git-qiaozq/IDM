@@ -1,5 +1,13 @@
 # What's New
 
+## 0.23.5 · 2026-12-13（开发版）
+
+- IDM checks the status of downloads handed over by the browser to prevent duplicate tasks.
+- YouTube downloads identify individual videos more reliably and explain access restrictions without repeated retries.
+- Facebook downloads check the selected post to avoid saving a different video from the feed.
+- Right-click a failed task to save a redacted diagnostic report locally. IDM never uploads it automatically.
+- Get one notification when a batch finishes. Use the arrow keys to select tasks and hold Shift to extend or shrink the selection.
+
 ## 0.23.4 · 2026-12-13（开发版）
 
 - IDM preserves your original task history and alerts you if it becomes unreadable or changes outside the app.

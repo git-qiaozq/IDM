@@ -261,3 +261,15 @@ test("popup handoff keeps the identified post across pause or a new feed video, 
   assert.equal((await call("downloadFacebookVideo",{url:reel})).ok,false);
   assert.equal(sent.length,1);
 });
+
+test("Facebook 页面、悬浮按钮和扩展面板共用同一套视频识别逻辑", () => {
+  const manifest = JSON.parse(fs.readFileSync("browser-extension/manifest.json", "utf8"));
+  const entry = manifest.content_scripts.find(row => row.matches.includes("*://*.facebook.com/*"));
+  const files = entry.js;
+  assert.ok(files.includes("facebook-media.js"));
+  assert.ok(files.indexOf("facebook-media.js") < files.indexOf("video-button.js"));
+  assert.ok(files.indexOf("video-button.js") < files.indexOf("video-init.js"));
+  const html = fs.readFileSync("browser-extension/popup.html", "utf8");
+  assert.match(html, /src="facebook-media\.js"[\s\S]+src="popup\.js"/);
+  assert.match(background, /importScripts\([^)]*"facebook-media\.js"/);
+});
