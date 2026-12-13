@@ -114,6 +114,8 @@ git diff upstream/master...main
 
 IDM 只查询[本项目的发布记录](https://github.com/git-qiaozq/IDM/releases)。开发版只提供发布说明，未发布正式版时可查看本机记录。单独更新本机开发版时，在 `main` 上按 [开发版安装说明](AGENTS.md) 更新版本、记录改动并测试，运行 `./script/build_app.sh --install-dev` 即可。
 
+每次安装开发版都会同时更新 `/Applications/IDM.app` 和个人应用目录中的副本 `~/Applications/IDM.app`。两份应用共用任务库和本机端口，日常只启动主安装版。
+
 仅在需要全量合并、安装并推送时，在同一条命令中加入 `--install` 和本次用户能感知的中英文更新说明。下面的两段文字需要按本次实际变更填写。
 
 ```sh
