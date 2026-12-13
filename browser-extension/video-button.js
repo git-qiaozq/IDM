@@ -99,17 +99,19 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   const controller = new AbortController();
   const signal = controller.signal;
   function remove() {
+    if (signal.aborted) return;
     clearTimeout(hideTimer);
     controller.abort();
-    if (customPage) chrome.runtime.onMessage.removeListener(onMessage);
     host.remove();
-    delete globalThis.__shandianVideoButton;
+    if (globalThis.__shandianVideoButton?.remove === remove) delete globalThis.__shandianVideoButton;
+    // 扩展被重新加载后，旧脚本仍需移除页面图标，此时浏览器接口可能已经失效。
+    if (chrome.runtime?.id) chrome.runtime.onMessage?.removeListener?.(onMessage);
   }
   function onMessage(message) {
-    if (message.type === "removeCustomVideoButton") remove();
+    if (message.type === "pauseVideoDetection" || (customPage && message.type === "removeCustomVideoButton")) remove();
   }
-  if (customPage) chrome.runtime.onMessage.addListener(onMessage);
-  globalThis.__shandianVideoButton = { customPage, remove, refresh: isYouTube ? refreshPlayer : null };
+  chrome.runtime.onMessage?.addListener(onMessage);
+  globalThis.__shandianVideoButton = { customPage, remove, refresh: refreshPlayer };
 
   function isHeroBackgroundVideo(v, r) {
     if (!isStockSite) return false;
@@ -249,10 +251,11 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     if (!chrome.runtime?.id) { remove(); return; }
     if (document.hidden) { hide(true); return; }
     if (video?.isConnected && host.matches(":hover")) { place(); return; }
-    const current = document.querySelector("#movie_player:hover video.html5-main-video, video:hover");
+    const current = document.querySelector?.(isYouTube ? "#movie_player:hover video.html5-main-video, video:hover" : "video:hover");
     if (!current) { hide(true); return; }
     clearTimeout(hideTimer);
     video = current;
+    if (isX) xTarget = xVideoURL(current);
     place();
   }
 
@@ -261,8 +264,8 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
       document.addEventListener(type, refreshPlayer, { capture: true, signal });
     }
     addEventListener("pageshow", refreshPlayer, { signal });
-    refreshPlayer();
   }
+  refreshPlayer();
 
   document.addEventListener("mousemove", (e) => {
     if (!chrome.runtime?.id) { remove(); return; }
@@ -317,5 +320,3 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   });
   return true;
 }
-
-if (typeof document !== "undefined") installIDMVideoButton();

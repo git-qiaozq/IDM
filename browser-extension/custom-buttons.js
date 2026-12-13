@@ -2,6 +2,14 @@
 const customButtons = (() => {
   const pending = new Map();
   let reading;
+  const videoPatterns = chrome.runtime.getManifest?.().content_scripts?.find(s => s.js?.includes("video-button.js"))?.matches
+    || ["*://*.youtube.com/*", "*://*.x.com/*", "*://*.twitter.com/*"];
+  const videoHosts = videoPatterns.map(pattern => new URL(pattern.replace("*://*.", "https://")).hostname);
+
+  function notify(tabId, paused) {
+    return chrome.tabs.sendMessage(tabId, { type: paused ? "pauseVideoDetection" : "resumeVideoDetection" },
+      { frameId: 0 }).catch(() => {});
+  }
 
   async function readRules() {
     const response = await fetch("http://127.0.0.1:6800/extension/custom-video-buttons", {
@@ -25,17 +33,21 @@ const customButtons = (() => {
 
   async function refresh(tab, restoreOpen = false) {
     if (!Number.isInteger(tab?.id) || tab.discarded || !/^https?:\/\//i.test(tab.url)) return;
+    await globalThis.videoDetection?.ready;
+    if (globalThis.videoDetection?.paused) return;
     const url = new URL(tab.url);
-    const builtIn = /(^|\.)(youtube|x|twitter)\.com$/i.test(url.hostname);
+    const builtIn = videoHosts.some(host => url.hostname === host || url.hostname.endsWith("." + host));
     if (url.username || url.password || (!tab.active && !(restoreOpen && builtIn))) return;
     const token = {};
     pending.set(tab.id, token);
     try {
-      // 更新扩展不会重新加载已打开的网页。补载 YouTube 和 X，无需刷新信息流或读取本机名单。
+      // 更新扩展不会重新加载已打开的网页。内置站点直接补载，无需读取本机名单。
       if (!builtIn) {
         reading ??= readRules().finally(() => { reading = undefined; });
         // 仅已匹配的主机再检查文件后缀等规则，避免把直链误作视频页。
-        const enabled = await matches(url.hostname, await reading) && await isCustomVideoPage(tab.url);
+        const matched = await matches(url.hostname, await reading);
+        if (pending.get(tab.id) !== token) return;
+        const enabled = matched && await isCustomVideoPage(tab.url);
         if (pending.get(tab.id) !== token) return;
         if (!enabled) {
           await chrome.tabs.sendMessage(tab.id, { type: "removeCustomVideoButton" }, { frameId: 0 }).catch(() => {});
@@ -45,10 +57,21 @@ const customButtons = (() => {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id }, func: installIDMVideoButton, args: [url.hostname, !builtIn]
       });
+      if (globalThis.videoDetection?.paused) await notify(tab.id, true);
     } catch (_) {
       // IDM 尚未启动、标签页已关闭或浏览器不允许注入。下次激活页面时再检查。
     } finally {
       if (pending.get(tab.id) === token) pending.delete(tab.id);
+    }
+  }
+
+  async function detectionChanged(paused, currentId) {
+    pending.clear();
+    const pages = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"], discarded: false });
+    // 所有已打开的网页同步暂停。恢复时内置站点自行重新挂载，自定义网站只匹配可见页。
+    await Promise.all(pages.map(tab => notify(tab.id, paused)));
+    if (!paused) {
+      await Promise.all(pages.filter(tab => tab.active || tab.id === currentId).map(tab => refresh(tab)));
     }
   }
 
@@ -57,7 +80,7 @@ const customButtons = (() => {
     if (!restoreOpen) return refresh(tab);
     // 用户通常在扩展管理页点重新加载，只处理当前页会漏掉后台的视频。
     const pages = await chrome.tabs.query({
-      url: ["*://*.youtube.com/*", "*://*.x.com/*", "*://*.twitter.com/*"], discarded: false
+      url: videoPatterns, discarded: false
     }).catch(() => []);
     if (tab && !pages.some(page => page.id === tab.id)) pages.push(tab);
     await Promise.all(pages.map(page => refresh(page, true)));
@@ -74,5 +97,5 @@ const customButtons = (() => {
   });
   chrome.runtime.onInstalled.addListener(() => active(true));
   chrome.runtime.onStartup.addListener(() => active(true));
-  return { active, refresh };
+  return { active, refresh, detectionChanged };
 })();

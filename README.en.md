@@ -126,6 +126,8 @@ When a magnet or BitTorrent task has no active peers and stalls at 0%, IDM hands
 
 ### 3. Web Media Sniffing, Document Attachments & Bulk Links
 
+Turn off **Video detection** at the top of the full extension popup to hide floating download buttons across all tabs. A pause badge appears at the bottom right of the toolbar icon. Turn detection back on to rescan the current page without reloading it. The pause lasts for this browser session and leaves download takeover and active downloads unchanged.
+
 - **Web audio & video sniffing**: Enable detection in the extension, press play, preview captured items with a waveform, and save with original filenames.
 - **Feishu & Qingque Docs**: Scan full documents for original audio/video attachments and batch-save them into one folder.
 - **Bulk link extraction**: Scan any page for MP4, MP3, ZIP, magnet, and ed2k links and queue selected items in one click.

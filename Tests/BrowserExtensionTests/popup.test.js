@@ -2,22 +2,49 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('browser-extension/popup.js', 'utf8');
-async function run(url, reply) {
+async function run(url, reply, paused = false) {
   const element = () => ({
     textContent: '', style: {}, children: [],
     appendChild(child) { this.children.push(child); },
     replaceChildren() { this.children = []; }
   });
   const elements = Object.fromEntries(['title', 'dl', 'hint', 'takeover', 'scan', 'capture', 'capture-note', 'results', 'batch-actions', 'wechat', 'wechat-toggle', 'wechat-link', 'wechat-download', 'feishu-heading', 'feishu-rescan', 'feishu-selected', 'media-batch-actions', 'media-select-all', 'media-download-selected'].map(id => [id, element()]));
+  elements['video-detection'] = element();
+  elements['detection-note'] = element();
   let request;
-  const chrome = { tabs: { query: async () => [{ id: 5, url, title: '页面标题' }] }, runtime: { sendMessage: async msg => { request = msg; return typeof reply === 'function' ? reply(msg) : reply; } }, storage: { local: { get: async () => ({}) } } };
+  const chrome = { tabs: { query: async () => [{ id: 5, url, title: '页面标题' }] }, runtime: { sendMessage: async msg => {
+    if (msg.type === 'videoDetectionStatus') return { paused };
+    request = msg; return typeof reply === 'function' ? reply(msg) : reply;
+  } }, storage: { local: { get: async () => ({}) } } };
   const page = { querySelector: key => elements[key.slice(1)] };
-  const document = { getElementById: id => id === 'page' ? page : elements[id], createElement: element, body: { classList: { add() {}, remove() {} } } };
-  vm.runInNewContext(source, { chrome, document, URL, setTimeout() {}, window: {} });
+  const document = { getElementById: id => id === 'page' ? page : elements[id], createElement: element, body: { classList: { add() {}, remove() {}, toggle() {} } } };
+  vm.runInNewContext(source, { chrome, document, URL, AbortController, setTimeout() {}, window: {} });
   await new Promise(resolve => setImmediate(resolve));
   return { elements, click: async (id = 'dl') => { await elements[id].onclick(); return request; } };
 }
 (async () => {
+  const traffic = [];
+  const off = await run('https://video.example.org/watch/42', msg => {
+    traffic.push(msg.type);
+    if (msg.type === 'setVideoDetection') return {
+      ok: true, paused: msg.paused,
+      scan: msg.paused ? null : { items: [{ kind: '视频', url: 'https://cdn.example.org/fresh.mp4', ext: 'mp4' }] }
+    };
+    return {};
+  }, true);
+  const toggle = off.elements['video-detection'];
+  assert.equal(toggle.checked, false);
+  assert.match(off.elements['detection-note'].textContent, /已暂停/);
+  assert.equal(off.elements.capture.style.display, 'none');
+  assert.deepEqual(traffic, [], '暂停时不自动扫描，不查询自定义网站');
+  toggle.checked = true;
+  await toggle.onchange();
+  assert.equal(off.elements.results.children.length, 1, '恢复即显示本次扫描到的资源');
+  assert.equal(traffic.includes('scanMedia'), false, '不重复扫描');
+  toggle.checked = false;
+  await toggle.onchange();
+  assert.equal(off.elements.results.children.length, 0);
+  assert.equal(off.elements.takeover.checked, true);
   let p = await run('https://movie.douban.com/trailer/326598/#content', { ok: true });
   assert.equal((await p.click()).requireVideo, false);
   assert.match(p.elements.dl.textContent, /已交给/);

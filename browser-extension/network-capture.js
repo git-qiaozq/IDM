@@ -125,16 +125,15 @@ function classifyCapturedMedia(details) {
 function updateCaptureBadge(tabId, count) {
   if (tabId == null || !chrome.action?.setBadgeText) return;
   try {
-    const text = count > 0 ? String(count) : '';
+    // null 清除标签页覆盖，露出全局的暂停或接管状态。空字符串会一直挡住全局角标。
+    const text = count > 0 ? String(count) : null;
     chrome.action.setBadgeText({ tabId, text })?.catch?.(() => {});
-    if (count > 0 && chrome.action.setBadgeBackgroundColor) {
-      chrome.action.setBadgeBackgroundColor({ tabId, color: '#E0992F' })?.catch?.(() => {});
-    }
+    chrome.action.setBadgeBackgroundColor?.({ tabId, color: count > 0 ? '#E0992F' : '#485568' })?.catch?.(() => {});
   } catch (_) {}
 }
 
 function attachCaptureListener() {
-  if (captureListenerAttached || !chrome.webRequest?.onHeadersReceived) return;
+  if (globalThis.videoDetection?.paused || captureListenerAttached || !chrome.webRequest?.onHeadersReceived) return;
   try {
     chrome.webRequest.onHeadersReceived.addListener(handleCapturedResponse, { urls: ['http://*/*', 'https://*/*'] }, ['responseHeaders']);
     captureListenerAttached = true;
@@ -267,6 +266,7 @@ function enrichCapturedTitle(tabId, url) {
 }
 
 function handleCapturedResponse(details) {
+  if (globalThis.videoDetection?.paused) return;
   if (!captureState || details.tabId !== captureState.tabId || Date.now() >= captureState.expires) return;
   const item = classifyCapturedMedia(details);
   if (!item || captureState.items.some(x => x.url === item.url) || captureState.items.length >= 100) return;
@@ -280,7 +280,7 @@ function handleCapturedResponse(details) {
 async function startNetworkCapture(tabId, pageURL, title) {
   await restoreCapture;
   await captureWrites;
-  if (!(await chrome.permissions.contains({ permissions: ['webRequest'] }))) return false;
+  if (!(await chrome.permissions.contains({ permissions: ['webRequest'] })) || globalThis.videoDetection?.paused) return false;
   const url = new URL(pageURL);
   if (!['http:', 'https:'].includes(url.protocol)) return false;
   if (captureState && captureState.tabId !== tabId) updateCaptureBadge(captureState.tabId, 0);
@@ -288,6 +288,7 @@ async function startNetworkCapture(tabId, pageURL, title) {
   url.username = ''; url.password = ''; url.search = ''; url.hash = '';
   captureState = { tabId, pageURL: url.href, title: (title || T('视频')).slice(0, 100), expires: Date.now() + captureTTL, items: [] };
   await chrome.storage.session.set({ [captureKey]: captureState });
+  if (globalThis.videoDetection?.paused) { await stopNetworkCapture(); return false; }
   attachCaptureListener();
   if (!captureListenerAttached) { await stopNetworkCapture(); return false; }
   updateCaptureBadge(tabId, 0);
@@ -317,6 +318,7 @@ async function stopNetworkCapture() {
 }
 async function capturedForTab(tabId) {
   await restoreCapture;
+  if (globalThis.videoDetection?.paused) return { active: false, items: [] };
   if (!captureState) captureState = (await chrome.storage.session.get(captureKey))[captureKey] || null;
   if (captureState && Date.now() >= captureState.expires) await stopNetworkCapture();
   if (!captureState || captureState.tabId !== tabId) return { active: false, items: [] };
@@ -326,7 +328,9 @@ async function capturedForTab(tabId) {
 if (chrome.webRequest?.onHeadersReceived) attachCaptureListener();
 // 在 Service Worker 重启后恢复尚未过期的当前页捕获状态。
 const restoreCapture = chrome.storage.session.get(captureKey).then(async data => {
+  await globalThis.videoDetection?.ready;
   const state = data[captureKey];
+  if (globalThis.videoDetection?.paused) detachCaptureListener();
   if (!state) {
     detachCaptureListener();
     return;
@@ -338,6 +342,26 @@ const restoreCapture = chrome.storage.session.get(captureKey).then(async data =>
   detachCaptureListener();
   try { await chrome.permissions.remove({ permissions: ['webRequest'] }); } catch (_) {}
 });
+
+// 暂停监听期间保留已捕获的条目，原有的五分钟到期清理仍然有效。
+async function syncCaptureDetection() {
+  await restoreCapture;
+  const current = captureState;
+  if (!current) return;
+  if (Date.now() >= current.expires) return stopNetworkCapture();
+  const paused = globalThis.videoDetection?.paused;
+  if (paused) detachCaptureListener();
+  else {
+    attachCaptureListener();
+    if (!captureListenerAttached) return stopNetworkCapture();
+  }
+  updateCaptureBadge(current.tabId, paused ? 0 : current.items.length);
+  if (chrome.scripting?.executeScript) {
+    await chrome.scripting.executeScript({
+      target: { tabId: current.tabId }, func: paused ? removeClickTracker : installClickTracker
+    }).catch(() => {});
+  }
+}
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'shandian-capture-expire') stopNetworkCapture().catch(() => {}); });
 chrome.runtime.onStartup.addListener(() => {
   restoreCapture.then(async () => { if (!captureState) await chrome.permissions.remove({ permissions: ['webRequest'] }); }).catch(() => {});

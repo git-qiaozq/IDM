@@ -2,6 +2,13 @@
 const IDM_EN = {
   "IDM": "IDM",
   "IDM：接管下载已关闭": "IDM: download takeover is off",
+  "IDM：视频侦测已暂停": "IDM: video detection paused",
+  "IDM：视频侦测已暂停，接管下载已关闭": "IDM: video detection paused, download takeover off",
+  "视频侦测": "Video detection",
+  "控制所有标签页的视频侦测。重启浏览器后自动开启。": "Controls video detection in all tabs. Turns back on when the browser restarts.",
+  "已暂停所有标签页的视频侦测。重新开启会扫描当前页面。": "Video detection is paused in all tabs. Turn it back on to rescan this page.",
+  "未能切换视频侦测，请重试。": "Couldn’t change video detection. Try again.",
+  "已重新扫描当前页面。将鼠标移到视频上即可查看下载按钮。": "Page rescanned. Hover over a video to see its download button.",
   "关": "Off",
   "用 IDM 下载": "Download with IDM",
   "用 IDM 下载这个视频": "Download this video with IDM",

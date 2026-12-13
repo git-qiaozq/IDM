@@ -52,8 +52,8 @@ function setup() {
     elementFromPoint: () => video, querySelectorAll: s => s === 'video' ? [other, video] : [],
     addEventListener(type, fn) { if (type === 'mousemove') move = fn; }
   };
-  vm.runInNewContext(source('video-button'), {
-    chrome, URL, location: new URL(feed), document, AbortController,
+  vm.runInNewContext(source('video-button') + '\ninstallIDMVideoButton()', {
+    chrome: { runtime: { ...chrome.runtime, onMessage: undefined } }, URL, location: new URL(feed), document, AbortController,
     innerWidth: 1200, innerHeight: 800, addEventListener() {}, clearTimeout, setTimeout() {}
   });
   return { article, child, time, slot, video, button, requests, messages, sender, send,

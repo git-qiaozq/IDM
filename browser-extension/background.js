@@ -1,5 +1,5 @@
 var T = globalThis.T || ((text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values?.[key]));  // 测试环境没有 i18n.js
-importScripts("i18n.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js", "video-button.js", "custom-buttons.js");
+importScripts("i18n.js", "video-detection.js", "network-capture.js", "qingque-media.js", "ali.js", "quark.js", "wechat-channel.js", "video-button.js", "custom-buttons.js");
 
 async function cloudDownloadTab(sender, tabId) {
   if (sender?.tab?.id) return sender.tab;
@@ -46,11 +46,43 @@ async function enabled() {
   return takeover;
 }
 
+// 浏览器的文字角标无法调小。仅在原图标右下角绘制 5 × 5 的暂停标记，按像素密度等比放大。
+async function setDetectionIcon(paused) {
+  const icons = chrome.runtime.getManifest().action.default_icon;
+  if (!paused) return chrome.action.setIcon({ path: icons });
+  const entries = await Promise.all(Object.entries(icons).map(async ([key, path]) => {
+    const size = Number(key);
+    const response = await fetch(chrome.runtime.getURL(path));
+    const bitmap = await createImageBitmap(await response.blob());
+    const ctx = new OffscreenCanvas(size, size).getContext("2d");
+    ctx.drawImage(bitmap, 0, 0, size, size);
+    bitmap.close();
+    ctx.scale(size / 16, size / 16);
+    ctx.fillStyle = "#485568";
+    ctx.beginPath();
+    ctx.arc(13.5, 13.5, 2.5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(12, 12, 1, 3);
+    ctx.fillRect(14, 12, 1, 3);
+    return [key, ctx.getImageData(0, 0, size, size)];
+  }));
+  if (videoDetection.paused) await chrome.action.setIcon({ imageData: Object.fromEntries(entries) });
+}
+
 async function refreshBadge() {
+  await videoDetection.ready;
   const on = await enabled();
-  await chrome.action.setBadgeText({ text: on ? "" : T("关") });
-  await chrome.action.setBadgeBackgroundColor({ color: "#8E8E93" });
-  await chrome.action.setTitle({ title: on ? T("IDM") : T("IDM：接管下载已关闭") });
+  const paused = videoDetection.paused;
+  const title = paused
+    ? (on ? T("IDM：视频侦测已暂停") : T("IDM：视频侦测已暂停，接管下载已关闭"))
+    : (on ? T("IDM") : T("IDM：接管下载已关闭"));
+  await Promise.all([
+    setDetectionIcon(paused).catch(error => console.warn("IDM toolbar icon", error)),
+    chrome.action.setBadgeText({ text: paused || on ? "" : T("关") }),
+    chrome.action.setBadgeBackgroundColor({ color: "#8E8E93" }),
+    chrome.action.setTitle({ title })
+  ]);
 }
 
 // 网盘、登录后才能下的文件要带上浏览器的 Cookie、来源页和 UA，内核才能以同样身份下载
@@ -864,14 +896,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg.type === "scanMedia") {
-    Promise.all([
-      chrome.tabs.get(msg.tabId).then(tab => scanPageMedia(tab.id, tab.url)),
-      capturedForTab(msg.tabId)
-    ]).then(([items, captured]) => {
-      if (items.some(isQingqueAttachment)) return reply({ items, captureActive: captured.active });
-      const seen = new Set(items.map(x => x.url));
-      reply({ items: [...items, ...captured.items.filter(x => !seen.has(x.url))], captureActive: captured.active });
-    }).catch(() => reply({ items: [] }));
+    scanTabMedia(msg.tabId).then(reply, () => reply({ items: [] }));
     return true;
   }
   if (msg.type === "scanFeishuMedia" || msg.type === "downloadFeishuMedia") {
@@ -1058,6 +1083,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
 });
+
+async function scanTabMedia(tabId) {
+  await videoDetection.ready;
+  if (videoDetection.paused) return { items: [] };
+  const tab = await chrome.tabs.get(tabId);
+  if (!/^https?:\/\//i.test(tab.url)) return { items: [] };
+  const [items, captured] = await Promise.all([scanPageMedia(tab.id, tab.url), capturedForTab(tab.id)]);
+  if (videoDetection.paused) return { items: [] };
+  const seen = new Set(items.map(x => x.url));
+  const extra = items.some(isQingqueAttachment) ? [] : captured.items.filter(x => !seen.has(x.url));
+  return { items: [...items, ...extra], captureActive: captured.active };
+}
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   await chrome.contextMenus.removeAll();   // 更新扩展时旧菜单还在，先清掉再建

@@ -4,6 +4,11 @@
 // 扩展自己去调这个接口会返回空内容，所以只能记页面的返回。
 (() => {
   const store = (window.__shandianAweme = window.__shandianAweme || {});
+  let detecting = false;
+  document.addEventListener("idm-video-detection", event => {
+    detecting = event.detail === true;
+    if (!detecting) for (const id of Object.keys(store)) delete store[id];
+  });
   
   // 同一条视频会在多个接口里出现（详情、相关推荐……），有的只带一个低画质地址：只在更好时才替换
   // （10-29 实测：先记下 1080P H.264，随后「相关推荐」里的 576P HEVC 把它覆盖了）
@@ -27,7 +32,7 @@
   }
 
   function scan(json) {
-    if (!json || typeof json !== "object") return;
+    if (!detecting || !json || typeof json !== "object") return;
     if (json.aweme_detail) remember(json.aweme_detail);
     for (const k of ["aweme_list", "data"]) {
       const arr = json[k];

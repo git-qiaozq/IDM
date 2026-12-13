@@ -1,5 +1,14 @@
 # What's New
 
+## 0.22.112 · 2026-12-13（开发版）
+
+- A smaller pause badge keeps more of the IDM icon visible in the browser toolbar and extension popup when video detection is paused.
+
+## 0.22.111 · 2026-12-13（开发版）
+
+- The full browser extension now has a Video detection switch. Pause detection to hide floating video download buttons across all tabs. A pause badge appears at the bottom right of the IDM toolbar icon.
+- Turn detection back on to rescan the current page without reloading it. Detection turns back on automatically when you restart the browser.
+
 ## 0.22.110 · 2026-12-13（开发版）
 
 - Pause and resume Baidu Netdisk, Quark Drive, and Aliyun Drive downloads individually or with Pause All and Resume All.

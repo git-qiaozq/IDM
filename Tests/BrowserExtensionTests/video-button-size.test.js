@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const script = new vm.Script(fs.readFileSync('browser-extension/video-button.js', 'utf8'));
+const script = new vm.Script(fs.readFileSync('browser-extension/video-button.js', 'utf8') + '\ninstallIDMVideoButton()');
 
 function player(hostname, width, height) {
   const events = {};

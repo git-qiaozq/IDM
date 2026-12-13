@@ -265,14 +265,54 @@ function setupFeishu(tabId) {
 
 async function main() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const box = document.getElementById("takeover");
+  const { takeover = true } = await chrome.storage.local.get("takeover");
+  box.checked = takeover;
+  box.onchange = async () => {
+    await chrome.storage.local.set({ takeover: box.checked });
+    chrome.runtime.sendMessage({ type: "refreshBadge" });
+  };
+
+  const toggle = document.getElementById("video-detection");
+  const note = document.getElementById("detection-note");
+  let controller;
+  function show(paused, scan = null) {
+    controller?.abort();
+    controller = new AbortController();
+    toggle.checked = !paused;
+    toggle.disabled = false;
+    document.body.classList.toggle("detection-paused", paused);
+    note.textContent = paused ? T("已暂停所有标签页的视频侦测。重新开启会扫描当前页面。") : "";
+    return setupPage(tab, paused, scan, controller.signal);
+  }
+  toggle.onchange = async () => {
+    const paused = !toggle.checked;
+    toggle.disabled = true;
+    try {
+      const result = await chrome.runtime.sendMessage({ type: "setVideoDetection", paused, tabId: tab?.id });
+      if (!result?.ok) throw new Error();
+      await show(result.paused, result.scan);
+    } catch (_) {
+      const state = await chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).catch(() => null);
+      await show(state?.paused ?? !paused);
+      note.textContent = T("未能切换视频侦测，请重试。");
+    }
+  };
+  const state = await chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).catch(() => null);
+  await show(state?.paused !== false);
+  if (!state) note.textContent = T("未能切换视频侦测，请重试。");
+}
+
+async function setupPage(tab, paused, rescan, signal) {
   let url;
   try { url = new URL(tab?.url || ""); } catch (_) {}
   const host = url?.hostname || "";
   const builtInSite = VIDEO_SITES.some((d) => host === d || host.endsWith("." + d)) ||
     (host === "movie.douban.com" && /^\/trailer\/\d+\/?$/.test(url.pathname));
   const isWebPage = url && ["http:", "https:"].includes(url.protocol);
-  const customPage = isWebPage && !builtInSite &&
+  const customPage = !paused && isWebPage && !builtInSite &&
     (await chrome.runtime.sendMessage({ type: "customVideoSite", tabId: tab.id }).catch(() => null))?.custom === true;
+  if (signal.aborted) return;
   const onVideoSite = builtInSite || customPage;
   const page = document.getElementById("page");
   let primaryMedia = null;
@@ -378,6 +418,8 @@ async function main() {
     if (customPage) {
       btn.textContent = T("下载这个视频");
       page.querySelector("#hint").textContent = T("已匹配自定义网站，将优先解析当前网页。也可手动扫描其他媒体。");
+    } else if (onVideoSite && rescan) {
+      page.querySelector("#hint").textContent = T("已重新扫描当前页面。将鼠标移到视频上即可查看下载按钮。");
     } else if (!onVideoSite) {
       btn.textContent = T("下载当前音视频");
       page.querySelector("#hint").textContent = T("播放网页中的音频或视频后，点此直接下载；识别不到时可先开启下方侦测。");
@@ -400,7 +442,7 @@ async function main() {
   const onHuggingFaceRepo = url?.protocol === "https:" && (host === "huggingface.co" || host.endsWith(".huggingface.co")) &&
     ((["datasets", "spaces"].includes(hfSegs[0]) && hfSegs.length >= 3) ||
      (hfSegs.length >= 2 && !["models", "docs", "blog", "posts", "papers", "collections", "settings", "login", "join"].includes(hfSegs[0])));
-  if (onFeishuDoc) setupFeishu(tab.id);
+  if (onFeishuDoc && !paused) setupFeishu(tab.id);
   else if (onHuggingFaceRepo) setupHuggingFace(tab.id);
   const capture = document.getElementById("capture");
   const stopConfirm = document.getElementById("stop-confirm");
@@ -411,7 +453,21 @@ async function main() {
   const mediaBatchBar = document.getElementById("media-batch-actions");
   const mediaSelectAll = document.getElementById("media-select-all");
   const mediaDownloadSelected = document.getElementById("media-download-selected");
+  if (onFeishuDoc) page.hidden = paused;
   if (isWebPage && host !== "mypikpak.com" && !cloudShare && !onFeishuDoc && !onHuggingFaceRepo) {
+    for (const id of ["dl", "scan", "capture", "capture-note", "batch"]) {
+      const control = document.getElementById(id);
+      if (control) control.style.display = paused && id !== "batch" ? "none" : "";
+    }
+    if (stopConfirm) stopConfirm.hidden = true;
+    if (mediaBatchBar) mediaBatchBar.hidden = true;
+    document.getElementById("batch-actions").hidden = true;
+    document.body.classList.remove("batch-mode");
+    results.replaceChildren();
+    if (paused) {
+      page.querySelector("#hint").textContent = "";
+      return;
+    }
     let capturing = false;
     let capturedCount = 0;
     let activePreviewBtn = null;
@@ -446,6 +502,7 @@ async function main() {
         chrome.runtime.sendMessage({ type: "stopPreviewAudio", tabId: tab.id }).catch?.(() => {});
       }
     };
+    signal.addEventListener("abort", stopPreview, { once: true });
     const btn = page.querySelector("#dl");
     const updateMainButtonForMedia = (items, latestFirst) => {
       if (onVideoSite) return;
@@ -686,16 +743,22 @@ async function main() {
     if (stopOk) stopOk.onclick = performStopCapture;
     let captured = null;
     try { captured = await chrome.runtime.sendMessage({ type: "captureStatus", tabId: tab.id }); capturing = !!captured?.active; } catch (_) {}
+    if (signal.aborted) return;
     capturedCount = captured?.items?.length || 0;
     setCaptureLabel();
-    if (capturing && capturedCount > 0 && !customPage) {
+    if (rescan?.items?.length) {
+      updateMainButtonForMedia(rescan.items, false);
+      renderMediaItems(rescan.items);
+      page.querySelector("#hint").textContent = T("已发现 {n} 条音视频或字幕，点击右侧按钮下载。", { n: rescan.items.length });
+    } else if (capturing && capturedCount > 0 && !customPage) {
       const ordered = [...captured.items].reverse();
       updateMainButtonForMedia(ordered, true);
       renderMediaItems(ordered, true);
       page.querySelector("#hint").textContent = T("已捕获 {n} 条音视频（最新在最前），播放片刻即可下载完整文件。", { n: capturedCount });
     } else if (!onVideoSite && results.replaceChildren && document.createElement) {
       try {
-        const scanned = await chrome.runtime.sendMessage({ type: "scanMedia", tabId: tab.id });
+        const scanned = rescan || await chrome.runtime.sendMessage({ type: "scanMedia", tabId: tab.id });
+        if (signal.aborted) return;
         const mediaItems = (scanned?.items || []).filter((x) => x.kind === "音频" || x.kind === "视频");
         if (mediaItems.length) {
           updateMainButtonForMedia(mediaItems, false);
@@ -704,6 +767,7 @@ async function main() {
         } else {
           // 页面没有音视频时，自动检测本页中的网盘分享、磁力与下载直链，直接呈现一键下载列表
           const linkRes = await chrome.runtime.sendMessage({ type: "scanLinks", tabId: tab.id });
+          if (signal.aborted) return;
           const linkItems = Array.isArray(linkRes?.items) ? linkRes.items : [];
           if (linkItems.length) {
             const dlBtn = page.querySelector("#dl");
@@ -796,6 +860,7 @@ async function main() {
       updateMainButtonForMedia([], false);
       try {
         const response = await chrome.runtime.sendMessage({ type: "scanMedia", tabId: tab.id });
+        if (signal.aborted) return;
         const items = response?.items || [];
         page.querySelector("#hint").textContent = items.length ? T("已发现 {n} 条音视频或字幕，点击右侧按钮下载。", { n: items.length }) + (items.some(item => ["m3u8", "mpd"].includes(item.ext)) ? T("部分分片流需登录或受版权保护，可能无法下载。") : "") : T("未扫描到音视频或字幕，请先播放后重试，或开启「侦测本页面音视频」。");
         updateMainButtonForMedia(items, false);
@@ -810,12 +875,5 @@ async function main() {
     const batchBtn = document.getElementById("batch");
     if (cloudShare && batchBtn) batchBtn.style.display = "none";
   }
-  const box = document.getElementById("takeover");
-  const { takeover = true } = await chrome.storage.local.get("takeover");
-  box.checked = takeover;
-  box.onchange = async () => {
-    await chrome.storage.local.set({ takeover: box.checked });
-    chrome.runtime.sendMessage({ type: "refreshBadge" });
-  };
 }
 main();

@@ -153,7 +153,7 @@ test('补载执行前若标签页已跳出 YouTube，不在新站点创建按钮
 test('快速移入 YouTube 播放器时可显示，过小的播放器仍隐藏', async () => {
   const h = setup();
   h.document.hidden = false;
-  vm.runInContext(script('video-button'), h.page);
+  vm.runInContext(script('video-button') + '\ninstallIDMVideoButton()', h.page);
   const host = h.elements[0];
   const move = (x, y, player) => h.emit('mousemove', {
     clientX: x, clientY: y, composedPath: () => [], target: { closest: () => player }
