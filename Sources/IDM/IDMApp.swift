@@ -28,7 +28,7 @@ struct IDMApp: App {
                 .onAppear { delegate.store = store }
         }
         .windowToolbarStyle(.unified)
-        .defaultSize(width: 1180, height: 760)
+        .defaultSize(width: 960, height: 692)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 AboutMenuButton()
@@ -53,6 +53,7 @@ struct IDMApp: App {
 
         Window(L("浏览器扩展"), id: "browser") {
             BrowserSetupView(token: store.engineToken)
+                .frame(width: SettingsView.windowWidth, height: 640)
         }
         .windowResizability(.contentSize)
 

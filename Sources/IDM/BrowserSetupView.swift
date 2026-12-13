@@ -144,12 +144,20 @@ struct BrowserSetupView: View {
         (L("需要的权限"), .text(L("读取网页和登录状态")), .text(L("仅发送链接"))),
         (L("以后更新"), .text(L("手动重新加载")), .text(L("自动更新"))),
     ]
-    private static let labelWidth: CGFloat = 200, columnWidth: CGFloat = 196, gap: CGFloat = 12, tablePadding: CGFloat = 16
+    private static let labelWidth: CGFloat = 192, fullWidth: CGFloat = 184, gap: CGFloat = 12, tablePadding: CGFloat = 16
     let token: String
     @State private var seen: [String: Date] = [:]
     @State private var copied = ""
 
     var body: some View {
+        ScrollView { content.padding(20) }
+            .background(Theme.window)
+            .tint(Theme.tint)
+            .onAppear(perform: reload)
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in reload() }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 20) {
             let chromeStatus = status("Chrome", store: false)
             let edgeStatus = status("Edge", store: false)
@@ -201,26 +209,20 @@ struct BrowserSetupView: View {
             // 推荐的一列整列铺浅色，一眼看出该选哪个
             .background(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.tint.opacity(0.08))
-                    .frame(width: Self.columnWidth + 12)
+                    .frame(width: Self.fullWidth + Self.gap)
                     .padding(.vertical, 8)
-                    .padding(.leading, Self.tablePadding + Self.labelWidth + Self.gap - 6)
+                    .padding(.leading, Self.tablePadding + Self.labelWidth + Self.gap / 2)
             }
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.raised))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
         }
-        .padding(26)
-        .frame(width: 708)
-        .background(Theme.window)
-        .tint(Theme.tint)
-        .onAppear(perform: reload)
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in reload() }
     }
 
     private func tableRow<L: View, F: View, S: View>(alignment: VerticalAlignment = .firstTextBaseline, @ViewBuilder label: () -> L, @ViewBuilder full: () -> F, @ViewBuilder store: () -> S) -> some View {
         HStack(alignment: alignment, spacing: Self.gap) {
             label().frame(width: Self.labelWidth, alignment: .leading)
-            full().frame(width: Self.columnWidth, alignment: .leading)
-            store().frame(width: Self.columnWidth, alignment: .leading)
+            full().frame(width: Self.fullWidth, alignment: .leading)
+            store().frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -292,7 +294,7 @@ struct BrowserSetupView: View {
     private func browserRow(_ name: String, bundle: String, page: String) -> some View {
         let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
         let fullStatus = status(name, store: false)
-        return HStack(spacing: Self.gap) {
+        return tableRow(alignment: .center) {
             HStack(spacing: 9) {
                 if let app {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 24, height: 24)
@@ -301,7 +303,7 @@ struct BrowserSetupView: View {
                 }
                 Text(app == nil ? String(localized: "\(name)（未安装）") : name).font(.system(size: 13.5, weight: .semibold))
             }
-            .frame(width: Self.labelWidth, alignment: .leading)
+        } full: {
             let buttonTitle = fullStatus.outdated ? L("手动更新") : (fullStatus.installed ? L("打开扩展页") : L("手动安装"))
             installCell(fullStatus, title: buttonTitle, prominent: !fullStatus.installed || fullStatus.outdated, enabled: app != nil) {
                 guard let app else { return }
@@ -313,27 +315,33 @@ struct BrowserSetupView: View {
                 }
                 openPage(page, app: app.deletingPathExtension().lastPathComponent)
             }
-            .frame(width: Self.columnWidth, alignment: .leading)
+        } store: {
             Text(status(name, store: true).installed ? L("已用过") : L("尚未上架"))
                 .font(.system(size: 12)).foregroundStyle(Theme.sub)
-                .frame(width: Self.columnWidth, alignment: .leading)
         }
         .padding(.vertical, 5)
     }
 
+    @ViewBuilder
     private func installCell(_ status: (text: String, installed: Bool, connected: Bool, outdated: Bool), title: String, prominent: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
+        let button = Group {
             if prominent {
-                Button(L(title), action: action).buttonStyle(.borderedProminent).disabled(!enabled)
+                Button(title, action: action).buttonStyle(.borderedProminent)
             } else {
-                Button(L(title), action: action).buttonStyle(.bordered).disabled(!enabled)
+                Button(title, action: action).buttonStyle(.bordered)
             }
-            if status.installed {
-                Label(L(status.text), systemImage: status.outdated ? "arrow.clockwise.circle.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(status.outdated ? Theme.tint : Theme.sub)
-                    .fixedSize()
+        }
+        .disabled(!enabled)
+        if status.installed {
+            let badge = Label(status.text, systemImage: status.outdated ? "arrow.clockwise.circle.fill" : "checkmark.circle.fill")
+                .font(.system(size: 11.5))
+                .foregroundStyle(status.outdated ? Theme.tint : Theme.sub)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { button; badge }
+                VStack(alignment: .leading, spacing: 4) { button; badge }
             }
+        } else {
+            button
         }
     }
 
@@ -372,6 +380,7 @@ private enum DemoBrowser: String, CaseIterable, Identifiable {
 
 /// 模仿 Codex 的直观操作演示：支持 Chrome / Edge 切换，循环演示「安装扩展」与「固定到工具栏」两步真实操作。
 private struct ExtensionDemoStrip: View {
+    private static let edgeSidebarWidth: CGFloat = 96
     @State private var browser: DemoBrowser = .chrome
     @State private var step = 0
 
@@ -405,6 +414,18 @@ private struct ExtensionDemoStrip: View {
         }
     }
 
+    private func demoHeader(_ title: LocalizedStringKey, caption: String, done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 12.5, weight: .semibold))
+            HStack(spacing: 4) {
+                if done { Image(systemName: "checkmark.circle.fill") }
+                Text(caption)
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(done ? Color(nsColor: .systemGreen) : Theme.tint)
+        }
+    }
+
     private var installDemoCard: some View {
         let devOn = step >= 1
         let dragging = step == 2
@@ -412,20 +433,7 @@ private struct ExtensionDemoStrip: View {
         let celebrating = step >= 4
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("步骤 1 · 安装扩展").font(.system(size: 12.5, weight: .semibold))
-                Spacer()
-                HStack(spacing: 4) {
-                    if installed {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color(nsColor: .systemGreen))
-                    }
-                    Text(installCaption)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(installed ? Color(nsColor: .systemGreen) : Theme.tint)
-                }
-            }
+            demoHeader("步骤 1 · 安装扩展", caption: installCaption, done: installed)
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -434,20 +442,22 @@ private struct ExtensionDemoStrip: View {
 
                 VStack(spacing: 0) {
                     // 迷你浏览器顶栏
-                    HStack(spacing: 5) {
+                    HStack(spacing: 3) {
                         Circle().fill(Color.primary.opacity(0.18)).frame(width: 5, height: 5)
                         Circle().fill(Color.primary.opacity(0.18)).frame(width: 5, height: 5)
                         Text(browser == .chrome ? "chrome://extensions" : "edge://extensions")
                             .font(.system(size: 9.5, design: .monospaced))
                             .foregroundStyle(Theme.sub)
-                            .padding(.horizontal, 6).padding(.vertical, 1.5)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .padding(.horizontal, 4).padding(.vertical, 1.5)
                             .background(Theme.faint, in: Capsule())
-                        Spacer()
+                        Spacer(minLength: 0)
                         if browser == .chrome {
                             devToggle(title: L("开发者模式"), on: devOn, pulse: step == 1)
+                                .fixedSize()
                         }
                     }
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 6)
                     .background(Theme.raised)
 
@@ -464,7 +474,7 @@ private struct ExtensionDemoStrip: View {
                                     devToggle(title: L("开发人员模式"), on: devOn, pulse: step == 1)
                                 }
                                 .padding(7)
-                                .frame(width: 96, alignment: .leading)
+                                .frame(width: Self.edgeSidebarWidth, alignment: .leading)
                                 .background(Theme.faint.opacity(0.6))
                                 Divider()
                                 dropArea(dragging: dragging, installed: installed, celebrating: celebrating)
@@ -476,12 +486,14 @@ private struct ExtensionDemoStrip: View {
                 }
 
                 // 模拟鼠标指针
-                Image(systemName: "cursorarrow")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .shadow(color: .white.opacity(0.8), radius: 1.5)
-                    .offset(installCursorOffset)
-                    .opacity(celebrating ? 0.35 : 1)
+                GeometryReader { card in
+                    Image(systemName: "cursorarrow")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .shadow(color: .white.opacity(0.8), radius: 1.5)
+                        .offset(installCursorOffset(width: card.size.width))
+                        .opacity(celebrating ? 0.35 : 1)
+                }
             }
             .frame(height: 132)
             .clipped()
@@ -522,7 +534,7 @@ private struct ExtensionDemoStrip: View {
                 .padding(8)
 
             if installed {
-                HStack(spacing: 8) {
+                HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Theme.tint)
                         .frame(width: 24, height: 24)
@@ -536,31 +548,32 @@ private struct ExtensionDemoStrip: View {
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color(nsColor: .systemGreen).opacity(0.12), in: Capsule())
                     }
-                    Spacer()
+                    .fixedSize()
+                    Spacer(minLength: 0)
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Color(nsColor: .systemGreen))
                         .scaleEffect(celebrating ? 1.12 : 1.0)
                 }
-                .padding(8)
+                .padding(6)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(celebrating ? Color(nsColor: .systemGreen).opacity(0.45) : Theme.line, lineWidth: celebrating ? 1.2 : 1)
                 )
-                .padding(14)
+                .padding(10)
                 .transition(.scale(scale: 0.90).combined(with: .opacity))
             } else {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Image(systemName: "folder.fill").font(.system(size: 13)).foregroundStyle(Theme.tint)
                     Text("BrowserExtension").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.text)
                 }
-                .padding(.horizontal, 9).padding(.vertical, 5)
+                .padding(5)
                 .background(Theme.raised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(dragging ? Theme.tint.opacity(0.5) : Theme.line))
                 .shadow(color: .black.opacity(dragging ? 0.18 : 0.06), radius: dragging ? 6 : 2, y: 2)
                 .scaleEffect(dragging ? 1.05 : 1.0)
-                .offset(x: dragging ? 0 : -44, y: dragging ? 0 : 28)
+                .offset(x: dragging || browser == .edge ? 0 : -32, y: dragging ? 0 : 22)
                 .opacity(step >= 1 ? 1 : 0.50)
             }
         }
@@ -573,20 +586,7 @@ private struct ExtensionDemoStrip: View {
         let celebrating = step >= 3
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("步骤 2 · 固定到工具栏").font(.system(size: 12.5, weight: .semibold))
-                Spacer()
-                HStack(spacing: 4) {
-                    if celebrating {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color(nsColor: .systemGreen))
-                    }
-                    Text(pinCaption)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(celebrating ? Color(nsColor: .systemGreen) : Theme.tint)
-                }
-            }
+            demoHeader("步骤 2 · 固定到工具栏", caption: pinCaption, done: celebrating)
 
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -727,12 +727,12 @@ private struct ExtensionDemoStrip: View {
         }
     }
 
-    private var installCursorOffset: CGSize {
+    private func installCursorOffset(width: CGFloat) -> CGSize {
+        let sidebar = browser == .edge ? Self.edgeSidebarWidth : 0
         switch step {
-        case 0: return browser == .chrome ? CGSize(width: 266, height: 14) : CGSize(width: 72, height: 108)
-        case 1: return browser == .chrome ? CGSize(width: 266, height: 14) : CGSize(width: 72, height: 108)
-        case 2: return CGSize(width: 175, height: 76)
-        default: return CGSize(width: 210, height: 82)
+        case 0, 1: return browser == .chrome ? CGSize(width: width - 20, height: 14) : CGSize(width: sidebar - 20, height: 116)
+        case 2: return CGSize(width: (width + sidebar) / 2, height: 76)
+        default: return CGSize(width: width - 26, height: 82)
         }
     }
 
