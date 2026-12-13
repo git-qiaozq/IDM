@@ -86,7 +86,7 @@ struct VideoJob: Codable, Identifiable {
     var isLive: Bool?              // 直播流录制标记（没有总大小和自动完成终点）
     var stage: Stage?              // 下载中处在哪一步，界面据此显示（旧记录没有）
 
-    enum State: String, Codable { case running, done, failed }
+    enum State: String, Codable { case running, paused, done, failed }
     /// 解析网页 → 下视频 → 下音频 → 合并（或只下音频 → 转换）→ 翻译字幕。解析、合并、翻译时没有字节进度，界面不能停在 0
     enum Stage: String, Codable {
         case preparing, video, audio, merging, converting, transcribing, translating
@@ -475,12 +475,30 @@ enum YtDlp {
 final class VideoSiteRunner: @unchecked Sendable {
     private final class Transfer {
         var process: Process?
+        var state: JobState?
+        var paused = false
         var cancelled = false
         var stoppingToSave = false
+
+        /// yt-dlp 可能把实际传输交给子进程。只向本任务独占的进程组发信号。
+        func signalGroup(_ signal: Int32) -> Bool {
+            guard let process, process.isRunning else { return false }
+            let pid = process.processIdentifier
+            guard pid > 1, getpgid(pid) == pid, pid != getpgrp() else { return false }
+            return kill(-pid, signal) == 0
+        }
+
+        func cancel() {
+            cancelled = true
+            guard let process, process.isRunning else { return }
+            if !signalGroup(SIGTERM) { process.terminate() }
+            // 暂停中的进程要先唤醒才能处理退出信号。
+            if paused { _ = signalGroup(SIGCONT) }
+        }
     }
 
     private var transfers: [UUID: Transfer] = [:]
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private let downloader: @Sendable () -> String?
     private let customPageMatch: @Sendable (String) -> Bool
     private let transcriptionTools: @Sendable () -> SubtitleTranscriber.Tools?
@@ -1060,9 +1078,13 @@ final class VideoSiteRunner: @unchecked Sendable {
         process.standardOutput = stdout
         process.standardError = stderr
         try lock.withLock {
-            guard let transfer = transfers[id], !transfer.cancelled else { throw CancellationError() }
+            guard let transfer = transfers[id] else { throw CancellationError() }
+            // 解析前、切换音视频或重试的间隙也可暂停，继续前不要启动下一个进程。
+            while transfer.paused && !transfer.cancelled { lock.wait() }
+            guard !transfer.cancelled else { throw CancellationError() }
             try process.run()
             transfer.process = process
+            transfer.state = state
         }
 
         // 消费两个管道直到 EOF，确保退出前的成品路径和报错都已读取。
@@ -1087,6 +1109,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         try lock.withLock {
             guard let transfer = transfers[id], !transfer.cancelled else { throw CancellationError() }
             transfer.process = nil
+            transfer.state = nil
         }
         return (process.terminationStatus, data)
     }
@@ -1202,19 +1225,34 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
     }
 
+    enum PauseResult { case applied, missing, failed }
+
+    func setPaused(_ paused: Bool, for id: UUID) -> PauseResult {
+        lock.withLock {
+            guard let transfer = transfers[id] else { return .missing }
+            guard !transfer.cancelled, !transfer.stoppingToSave else { return .failed }
+            guard transfer.paused != paused else { return .applied }
+            if transfer.process != nil, !transfer.signalGroup(paused ? SIGSTOP : SIGCONT) { return .failed }
+            transfer.paused = paused
+            if !paused {
+                transfer.state?.resetSpeed()
+                lock.broadcast()
+            }
+            return .applied
+        }
+    }
+
     func cancel(_ id: UUID) {
         lock.withLock {
-            transfers[id]?.cancelled = true
-            if let process = transfers[id]?.process, process.isRunning { process.terminate() }
+            transfers[id]?.cancel()
+            lock.broadcast()
         }
     }
 
     func cancelAll() {
         lock.withLock {
-            for transfer in transfers.values {
-                transfer.cancelled = true
-                if let process = transfer.process, process.isRunning { process.terminate() }
-            }
+            for transfer in transfers.values { transfer.cancel() }
+            lock.broadcast()
         }
     }
 }
@@ -1241,6 +1279,14 @@ final class JobState: @unchecked Sendable {
     func setFilePath(_ path: String) { lock.withLock { job.filePath = path } }
 
     init(_ job: VideoJob) { self.job = job }
+
+    func resetSpeed() {
+        lock.withLock {
+            samples.removeAll(keepingCapacity: true)
+            job.speed = 0
+            lastEmit = .distantPast
+        }
+    }
 
     func apply(_ line: String) -> VideoJob? {
         lock.withLock {

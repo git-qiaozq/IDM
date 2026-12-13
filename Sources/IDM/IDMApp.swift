@@ -225,7 +225,7 @@ struct MenuBarContent: View {
         }
         Divider()
         Button("打开 IDM") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-        Button(store.allPaused ? L("全部继续") : L("全部暂停")) { store.toggleAll() }.disabled(active.isEmpty)
+        Button(store.allPaused ? L("全部继续") : L("全部暂停")) { store.toggleAll() }.disabled(!store.canToggleAll)
         Divider()
         ClipboardToggle()
         BrowserMenuButton()

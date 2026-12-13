@@ -397,7 +397,7 @@ private struct ToolbarItems: ToolbarContent {
                 }
                 .help(completedRowLayout ? L("切换为卡片排列") : L("切换为逐行排列"))
             }
-            if store.items.contains(where: \.isActive) {
+            if store.canToggleAll {
                 Button { store.toggleAll() } label: {
                     // 带文字：只有图标时看不出是总开关（11-05 用户反馈）
                     Label(store.allPaused ? L("全部继续") : L("全部暂停"), systemImage: store.allPaused ? "play.fill" : "pause.fill")
@@ -520,7 +520,8 @@ private struct ActivePage: View {
             } else {
                 SpeedHero(store: store).frame(height: 156).padding(.top, 8).padding(.bottom, 20)
                 HStack(spacing: 10) {
-                    Text(items.allSatisfy(\.isFailed) ? L("未完成") : L("进行中"))
+                    Text(items.allSatisfy { $0.status == .paused } ? L("已暂停") :
+                         items.allSatisfy(\.isFailed) ? L("未完成") : L("进行中"))
                         .font(.system(size: 15, weight: .semibold))
                     if items.count > 1 {
                         Text("\(items.count)")
@@ -707,8 +708,10 @@ private struct SpeedHero: View {
                 .frame(minHeight: 62, alignment: .bottomLeading)
                 HStack(spacing: 14) {
                     let failed = store.activeItems.filter(\.isFailed).count
-                    let n = store.activeItems.count - failed
+                    let paused = store.activeItems.filter { $0.status == .paused }.count
+                    let n = store.activeItems.count - failed - paused
                     if n > 0 { Text("\(n) 项进行中") }
+                    if paused > 0 { Text("\(paused) 项已暂停") }
                     if failed > 0 { Text("\(failed) 项失败") }
                     if onlyPostProcessing { Text(L("视频已下载完成")) }
                     let reclaiming = store.activeItems.filter { $0.checking && $0.fromThunder }.count

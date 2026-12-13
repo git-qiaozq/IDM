@@ -65,9 +65,18 @@ struct Item: Identifiable, Equatable {
     var canPause: Bool {
         switch source {
         case .engine: true
+        case .video:
+            (status == .running || status == .paused) && !isLive
+                && videoStage?.isPostProcessing != true && !LinkKind.isWeChatChannelShare(linkKey)
         case .archive: archiveProgress?.packing == false
         default: false
         }
+    }
+    /// 迅雷只能一起暂停。直播、网盘中转、合并等不能暂停的任务不影响「全部继续」。
+    var supportsPauseAll: Bool {
+        guard status == .running || status == .waiting || status == .paused else { return false }
+        if case .thunder = source { return true }
+        return canPause
     }
     var progress: Double {
         if let override = progressOverride { return min(1, max(0, override)) }
@@ -1221,7 +1230,7 @@ final class DownloadStore: ObservableObject {
             case .thunder: all[k].avgSpeed = all[k].speed
             case .archive, .baidu: break // 使用各自传输层提供的实时速度
             default:
-                if all[k].videoStage?.isPostProcessing == true {
+                if all[k].status == .paused || all[k].videoStage?.isPostProcessing == true {
                     all[k].avgSpeed = 0
                     smoothSpeed[all[k].id] = 0
                 } else {
@@ -1846,9 +1855,7 @@ final class DownloadStore: ObservableObject {
                 ? String(localized: "已开始录制：\(L(VideoSiteRunner.siteName(link))) 直播")
                 : String(localized: "已添加：\(L(VideoSiteRunner.siteName(link))) 视频")
             if showWindow { presentActiveWindow() }
-            videoRunner.start(job, into: dir, headers: headers, subtitleConfig: subtitleConfig) { [weak self] updated in
-                Task { @MainActor in self?.updateVideo(updated) }
-            }
+            runVideo(job, headers: headers, subtitleConfig: subtitleConfig)
             return
         }
 
@@ -1950,6 +1957,11 @@ final class DownloadStore: ObservableObject {
     // MARK: 操作
 
     func togglePause(_ item: Item) {
+        if case .video(let id) = item.source {
+            if Self.isFailedStatus(item.status) { retry(item) }
+            else if item.canPause { setVideosPaused(item.status != .paused, ids: [id]) }
+            return
+        }
         if case .archive(let id) = item.source {
             if item.status == .paused || Self.isFailedStatus(item.status) { archives.resume(id) }
             else { archives.pause(id) }
@@ -1964,12 +1976,8 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    var allPaused: Bool {
-        !items.contains {
-            if case .baidu = $0.source { return false }
-            return $0.status == .running || $0.status == .waiting
-        }
-    }
+    var canToggleAll: Bool { items.contains(where: \.supportsPauseAll) }
+    var allPaused: Bool { !items.contains { $0.supportsPauseAll && $0.status != .paused } }
 
     /// 交给迅雷的任务：迅雷没开就提示一次，打开后任务如果停着就自动继续（11-05 用户定）。
     /// 只看「没开 → 开了」这一下，用户之后在迅雷里手动暂停的不会被拉起来
@@ -1995,11 +2003,21 @@ final class DownloadStore: ObservableObject {
     private var hasActiveThunderJob: Bool { thunderJobs.contains { !$0.done } }
 
     func toggleAll() {
+        guard canToggleAll else { return }
+        let resume = allPaused
+        var videos = Set<UUID>()
+        for item in items where item.supportsPauseAll && (item.status == .paused) == resume {
+            switch item.source {
+            case .video(let id): videos.insert(id)
+            case .archive(let id):
+                if resume { archives.resume(id) } else { archives.pause(id) }
+            default: break
+            }
+        }
+        setVideosPaused(!resume, ids: videos)
+        guard !engineItems.isEmpty || hasActiveThunderJob else { return }
         Task {
-            if allPaused {
-                for item in items where item.status == .paused {
-                    if case .archive(let id) = item.source { archives.resume(id) }
-                }
+            if resume {
                 for item in engineItems where item.status == .paused && !protectedEngineIDs.contains(item.id) {
                     if case .engine(let id) = item.source { try? await host.client.resume(id) }
                 }
@@ -2008,10 +2026,7 @@ final class DownloadStore: ObservableObject {
                     notice = await ThunderBridge.setAllTasks(paused: false) ? L("已全部继续，迅雷里之前暂停的任务也会一起开始") : L("IDM 的任务已继续；迅雷没能自动开始，请到迅雷点「全部开始」")
                 }
             } else {
-                for item in items where item.status == .running {
-                    if case .archive(let id) = item.source { archives.pause(id) }
-                }
-                try? await host.client.pauseAll()
+                if !engineItems.isEmpty { try? await host.client.pauseAll() }
                 if hasActiveThunderJob {
                     if await ThunderBridge.setAllTasks(paused: true) {
                         thunderHeldAt = Date()
@@ -3248,8 +3263,40 @@ final class DownloadStore: ObservableObject {
         }
     }
 
+    private func runVideo(_ job: VideoJob, headers: [String: String] = [:], subtitleConfig: SubtitlePolishConfig = .current) {
+        let dir = job.outputDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Folders.videos
+        videoRunner.start(job, into: dir, headers: headers, subtitleConfig: subtitleConfig) { [weak self] updated in
+            Task { @MainActor in self?.updateVideo(updated) }
+        }
+    }
+
+    private func setVideosPaused(_ paused: Bool, ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for i in videoJobs.indices where ids.contains(videoJobs[i].id) {
+            let job = videoJobs[i]
+            guard job.state == (paused ? .running : .paused), Self.item(from: job).canPause else { continue }
+            let result = videoRunner.setPaused(paused, for: job.id)
+            guard result == .applied || (!paused && result == .missing) else {
+                notice = paused ? L("视频暂停失败，请稍后重试") : L("视频继续下载失败，请稍后重试")
+                continue
+            }
+            videoJobs[i].state = paused ? .paused : .running
+            videoJobs[i].speed = 0
+            smoothSpeed[job.id.uuidString] = nil
+            if result == .missing {
+                // 重开应用后没有可唤醒的进程，沿用原目录和选项，让下载器接续临时文件。
+                videoJobs[i].stage = .preparing
+                runVideo(videoJobs[i])
+            }
+        }
+        saveVideos()
+        rebuild()
+    }
+
     private func updateVideo(_ job: VideoJob) {
         guard let i = videoJobs.firstIndex(where: { $0.id == job.id }) else { return }
+        // 暂停前已排队的进度、退出应用时取消进程的回调都不能覆盖已保存的暂停状态。
+        if videoJobs[i].state == .paused && job.state != .done { return }
         if job.state == .running && videoJobs[i].state != .running { return }
         let subtitleProgress = job.subtitleProcessing == true && videoJobs[i].subtitleProcessing == true
         if !subtitleProgress, let summary = job.subtitleNotice, summary != videoJobs[i].subtitleNotice { notice = summary }
@@ -3298,11 +3345,9 @@ final class DownloadStore: ObservableObject {
             }
             videoJobs[i].state = .running; videoJobs[i].error = nil
             videoJobs[i].downloaded = 0; videoJobs[i].total = 0; videoJobs[i].speed = 0
-            let dir = videoJobs[i].outputDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Folders.videos
+            videoJobs[i].stage = .preparing
             saveVideos(); rebuild()
-            videoRunner.start(videoJobs[i], into: dir, headers: videoHeaders) { [weak self] updated in
-                Task { @MainActor in self?.updateVideo(updated) }
-            }
+            runVideo(videoJobs[i], headers: videoHeaders)
         case .engine(let id):
             mirrorExhausted.remove(id)
             togglePause(item)
@@ -3443,6 +3488,7 @@ final class DownloadStore: ObservableObject {
     private static func item(from j: VideoJob) -> Item {
         let status: Item.Status = switch j.state {
         case .running: .running
+        case .paused: .paused
         case .done: .done
         case .failed: .failed(JobState.needsPageReload(j.error) ? JobState.readableError(j.error) : (j.error ?? L("下载失败")))
         }

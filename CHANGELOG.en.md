@@ -1,5 +1,9 @@
 # What's New
 
+## 0.22.109 · 2026-12-13（开发版）
+
+- Clarified how to pause and resume video downloads. Hover over a video and click the button on the right to pause or resume it. Pause All and Resume All at the top of the window also work for videos.
+
 ## 0.22.107 · 2026-12-13（开发版）
 
 - Fixed an issue that prevented IDM from identifying videos in the updated X feed.
