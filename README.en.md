@@ -38,15 +38,15 @@ Manage multi-connection downloads, videos, cloud storage and browser downloads i
 
 ### macOS 14 or later
 
-Until the [IDM releases page](https://github.com/git-qiaozq/IDM/releases) has a published build, run the following command from the project root to build `dist/IDM.app`.
+This release is for Macs with Apple silicon only. Download the file ending in `AppleSilicon.zip` from the [latest IDM release](https://github.com/git-qiaozq/IDM/releases/latest). Unzip the package and move IDM to Applications.
+
+To build a development copy locally, run the following command from the project root. It creates `dist/IDM.app`.
 
 ```bash
 ./script/build_app.sh package
 ```
 
 Save your tasks and quit the previous app before upgrading. IDM copies the previous download library and imports your preferences on first launch. Reload the full browser extension once. See the [maintenance guide in Chinese](CUSTOM.md) for backup and recovery instructions.
-
-For published builds, choose the file ending in `AppleSilicon.zip` or `Intel.zip` for your Mac. Unzip it and move IDM to Applications.
 
 If macOS cannot verify the developer on first launch, confirm you downloaded the app from this project’s release page. Then open System Settings → Privacy & Security and choose Open Anyway. [Apple's instructions](https://support.apple.com/en-us/102445)
 
@@ -78,7 +78,7 @@ Installing FFmpeg is therefore worthwhile, especially if you download high-quali
 
 </details>
 
-Once an IDM release is available, the [Mac installer](script/install.sh) can download the appropriate package from this repository.
+The [Mac installer](script/install.sh) can also download the appropriate package from this repository.
 
 ### Chrome / Edge Extension
 

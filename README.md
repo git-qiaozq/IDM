@@ -39,15 +39,15 @@ IDM 支持多连接下载、视频解析、网盘转存与浏览器接管。在�
 
 ### macOS 14 及以上
 
-[IDM 发布页](https://github.com/git-qiaozq/IDM/releases) 暂无正式包时，请在项目根目录运行以下命令，生成的应用位于 `dist/IDM.app`。
+本次正式版仅提供 Apple 芯片安装包。从 [IDM 最新正式版](https://github.com/git-qiaozq/IDM/releases/latest) 下载以 `AppleSilicon.zip` 结尾的文件，解压后将 IDM 拖入「应用程序」。
+
+如需自行构建开发版，请在项目根目录运行以下命令，生成的应用位于 `dist/IDM.app`。
 
 ```bash
 ./script/build_app.sh package
 ```
 
 本机开发版的安装、备份和恢复流程见 [维护说明](CUSTOM.md)。首次升级请保存任务并退出旧版。IDM 会在首次打开时复制下载记录并导入偏好设置。浏览器完整版扩展需要重新加载一次。
-
-有正式包后，可按芯片选择以 `AppleSilicon.zip` 或 `Intel.zip` 结尾的文件。解压后将 IDM 拖入「应用程序」。
 
 Mac 首次打开若提示「无法验证开发者」，确认安装包来自本项目发布页后，前往「系统设置 → 隐私与安全性」，点「仍要打开」。[Apple 系统说明](https://support.apple.com/zh-cn/102445)
 
@@ -79,7 +79,7 @@ IDM 不会直接失败，而是自动改用已合好的单文件音视频流，�
 
 </details>
 
-正式包发布后也可使用 [Mac 安装脚本](script/install.sh)。脚本只从 IDM 仓库下载对应芯片的安装包。
+也可使用 [Mac 安装脚本](script/install.sh)。脚本只从 IDM 仓库下载对应芯片的安装包。
 
 ### 安装 Chrome / Edge 浏览器扩展
 

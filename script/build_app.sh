@@ -2,7 +2,7 @@
 # build_app.sh [run|package] —— 编译、打包成 dist/IDM.app（run 时顺便打开）
 # ARCH=arm64|x86_64 指定芯片（默认本机）；本机以外的芯片只打包到 dist/<芯片>/，不会打开
 set -euo pipefail
-APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.22.112"
+APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.23.0"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in arm64) GOARCH=arm64 ;; x86_64) GOARCH=amd64 ;; *) echo "ARCH 只能是 arm64 或 x86_64"; exit 1 ;; esac
@@ -125,8 +125,12 @@ elif [[ "$DEV_BUILD" == 1 ]]; then
     fi
   done
   [[ -f "$APP/Contents/Resources/Assets.car" ]] || echo "开发版使用系统强调色。"
+elif [[ "$(git rev-parse HEAD:Resources/Assets.xcassets)" == "9a53eebf22303e2bc94bc4dfaa80165d15c34e1f" ]]; then
+  # 仅命令行工具环境。目录树与编译时一致才使用随源码保存的两套 macOS 14 强调色。
+  printf '%s  %s\n' d0806b529edda43ba0d7f982ee6557f3453ce8210f5ad68d72e68e31aa89eec0 Resources/Precompiled/Assets.car | shasum -a 256 -c -
+  cp "$ROOT/Resources/Precompiled/Assets.car" "$APP/Contents/Resources/"
 else
-  echo "正式版需要安装 Xcode 以编译颜色资源。" >&2; exit 1
+  echo "颜色资源已变更，需要使用 Xcode 重新编译。" >&2; exit 1
 fi
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -167,6 +171,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 # 给 AI 工具用的 MCP 服务，先于 App 本身签名
 cp "$(dirname "$BIN")/IDMMCP" "$APP/Contents/MacOS/idm-mcp"
+if [[ "$DEV_BUILD" == 0 ]]; then
+  # 公开包不携带本机调试路径。只处理打包副本，在签名前完成。
+  xcrun strip -S "$APP/Contents/MacOS/$EXECUTABLE_NAME" "$APP/Contents/MacOS/idm-mcp"
+fi
 codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.mcp" --timestamp=none "$APP/Contents/MacOS/idm-mcp"
 # 内核和 yt-dlp 原来是 ad-hoc 签名（identifier 是 a.out）：系统隐私授权把这种程序当「没身份的陌生人」，
 # 换成同一张证书签，身份跟着 App 走，读「下载」的授权才可能沿用（11-15 老弹授权框的诱因之一）

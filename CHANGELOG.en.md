@@ -1,112 +1,16 @@
 # What's New
 
-## 0.22.112 · 2026-12-13（开发版）
+## 0.23.0 · 2026-12-13
 
-- A smaller pause badge keeps more of the IDM icon visible in the browser toolbar and extension popup when video detection is paused.
-
-## 0.22.111 · 2026-12-13（开发版）
-
-- The full browser extension now has a Video detection switch. Pause detection to hide floating video download buttons across all tabs. A pause badge appears at the bottom right of the IDM toolbar icon.
-- Turn detection back on to rescan the current page without reloading it. Detection turns back on automatically when you restart the browser.
-
-## 0.22.110 · 2026-12-13（开发版）
-
-- Pause and resume Baidu Netdisk, Quark Drive, and Aliyun Drive downloads individually or with Pause All and Resume All.
-- Recoverable Baidu Netdisk downloads stay paused when you reopen IDM. When you resume, IDM checks completed files. Incomplete files may restart from the beginning.
-
-## 0.22.109 · 2026-12-13（开发版）
-
-- Clarified how to pause and resume video downloads. Hover over a video and click the button on the right to pause or resume it. Pause All and Resume All at the top of the window also work for videos.
-
-## 0.22.108 · 2026-12-13（开发版）
-
-- Install the official Baidu Netdisk tool and sign in, switch accounts, or sign out right from the Cloud Drives tab in Settings.
-- When you paste a Baidu Netdisk share link before signing in, IDM opens the sign-in window and continues your download automatically afterward.
-
-## 0.22.107 · 2026-12-13（开发版）
-
-- Fixed an issue that prevented IDM from identifying videos in the updated X feed.
-
-## 0.22.106 · 2026-12-13（开发版）
-
-- Click the IDM icon on a video in your X feed to download it without opening the post or confirming a new task.
-- If IDM can’t identify the selected video, it shows a message to avoid downloading the wrong one.
-
-## 0.22.105 · 2026-12-13（开发版）
-
-- Agent Tools is now available only in Settings. Its shortcut has been removed from the home screen.
-
-## 0.22.104 · 2026-12-13（开发版）
-
-- Paste links or open torrent files directly from the home screen. Click Supported Sources to see which sites and file types IDM supports.
-- The download area lights up when you drag in links or torrent files. A separate message appears when no downloads match your search.
-
-## 0.22.103 · 2026-12-13（开发版）
-
-- The floating download icon now appears when you hover over portrait videos on X and other sites.
-
-## 0.22.102 · 2026-12-13（开发版）
-
-- The main window starts smaller and still remembers your preferred size.
-- Settings brings labels and switches closer together. Buttons move to a new row when space is tight.
-
-## 0.22.101 · 2026-12-13（开发版）
-
-- The floating download icon now returns after an extension update or when switching videos on YouTube.
-- The download icon stays below YouTube’s navigation bar as you scroll.
-
-## 0.22.100 · 2026-12-13（开发版）
-
-- The floating download button now shows only the IDM icon, leaving more of the video visible.
-
-## 0.22.99 · 2026-12-13（开发版）
-
-- Hover over or click a question mark in Settings to see more details.
-- The Cloud Drive tab keeps Baidu, Aliyun and Quark. Thunder and PikPak settings have been removed.
-- Edit custom video sites one per row, paste multiple sites, remove individual entries or revert unsaved changes.
-
-## 0.22.98 · 2026-12-12（开发版）
-
-- The app is now called IDM. Your download tasks, settings and custom sites carry over on first launch.
-- Reload the renamed browser extension once. Existing download links still work.
-- Release notes and feedback now point to the IDM project.
-
-## 0.22.97 · 2026-12-12（开发版）
-
-- The About page and installation guide now cover only the Mac app.
-
-## 0.22.96 · 2026-12-12（开发版）
-
-- Hover over a video on a custom site to see the Download button in the top-right corner.
-- When a custom site asks to reload before the download starts, Shandian tries to read the page again once.
-
-## 0.22.95 · 2026-12-12（开发版）
-
-- Proxy settings have moved to the new Advanced tab. Your existing settings are preserved.
-- Add one video site per line or paste several URLs at once. Shandian and its browser extension will prioritize the page URL for listed sites.
-
-## 0.22.94 · 2026-12-12（开发版）
-
-- The custom proxy now covers all overseas sites. Known mainland Chinese sites, local addresses and BitTorrent tasks keep their existing connections.
-- The proxy connection test now checks GitHub alongside X and YouTube.
-
-## 0.22.93 · 2026-12-12（开发版）
-
-- The section in Download settings is now called “Proxy”. Its description lists the supported sites.
-
-## 0.22.92 · 2026-12-12（开发版）
-
-- Set and test a separate proxy for X and YouTube videos, subtitles and thumbnails even when the system proxy is off.
-- The custom build now shows official release notes while keeping your installed custom features.
-
-## 0.22.91 · 2026-12-10（开发版）
-
-- Moved Video Subtitles into its own dedicated Settings tab with in-app disk usage display, downloading, switching, and deletion for both local translation and speech models, automatically syncing when models are removed outside the app.
-- Upgraded subtitle translation speed and quality: local models now run smoothly without stalling at 5%, cloud APIs use higher concurrency with silence-aware scene chunking, cross-line clause merging, and automatic retries for missed lines, and bilingual subtitle fonts are larger and clearer.
-- Streamlined Settings and the idle home layout: merged save locations into Downloads, reorganized General into three sections, removed the legacy Tampermonkey script section, polished the Settings and About footer links, and added a prominent Browser Extension prompt alongside subtle one-time shortcuts plus updated Supported Sources and About pages.
-- Redesigned placeholder thumbnails in task lists and Trash with deep tinted covers, removed the moved-file question-mark badge, and synced smart video renaming with dedicated subtitle folders.
-- Rebuilt the bundled download engine with the latest supported runtime release, including upstream TLS and URL parsing security fixes.
-- Hardened automatic media component installation with background pre-fetching, mirror fallback, executable verification, and clear progress/retry feedback, while keeping external subtitles if the merger component is unavailable.
+- On first launch, IDM imports your downloads, settings, and website list from Shandian Download. Existing download links still work.
+- Paste links or drop torrent files on the home screen. IDM remembers your window size, and Settings fits smaller screens more comfortably.
+- Pause and resume videos and files from Baidu Netdisk, Quark Drive, and Aliyun Drive individually or in groups. Recoverable Baidu tasks stay paused after restarting IDM. Incomplete files may restart from the beginning.
+- Install the official Baidu Netdisk tool and sign in or switch accounts in Cloud Drives settings. You can also sign in when opening a share link and continue selecting files.
+- Advanced Settings lets you configure and test a proxy for overseas sites and add custom video sites in bulk. Recognized domestic sites, local networks, and magnet downloads keep their existing connections.
+- Pause video detection in the full browser extension to hide floating download buttons across all tabs. A small pause badge appears on the toolbar. Turn detection back on to rescan the current page immediately.
+- Download a selected video directly from your X feed. Fixed missing download buttons on portrait videos and after switching videos on YouTube.
+- Manage local translation and transcription models in Video Subtitles settings. Long videos get faster subtitle translation, better recovery of missed lines, and more readable bilingual subtitles.
+- Improved download reliability and automatic setup of video tools. IDM keeps subtitles as separate files when the merging tool is unavailable.
 
 ## 0.22.75 · 2026-12-09
 
