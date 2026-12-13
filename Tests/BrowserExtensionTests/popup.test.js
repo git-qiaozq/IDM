@@ -13,16 +13,37 @@ async function run(url, reply, paused = false) {
   elements['detection-note'] = element();
   let request;
   const chrome = { tabs: { query: async () => [{ id: 5, url, title: '页面标题' }] }, runtime: { sendMessage: async msg => {
-    if (msg.type === 'videoDetectionStatus') return { paused };
+    if (msg.type === 'videoDetectionStatus') return { paused: await paused };
     request = msg; return typeof reply === 'function' ? reply(msg) : reply;
   } }, storage: { local: { get: async () => ({}) } } };
   const page = { querySelector: key => elements[key.slice(1)] };
-  const document = { getElementById: id => id === 'page' ? page : elements[id], createElement: element, body: { classList: { add() {}, remove() {}, toggle() {} } } };
+  const classes = new Set();
+  const document = { getElementById: id => id === 'page' ? page : elements[id], createElement: element, body: { hidden: true, classList: {
+    add(name) { classes.add(name); }, remove(name) { classes.delete(name); },
+    toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }
+  } } };
   vm.runInNewContext(source, { chrome, document, URL, AbortController, setTimeout() {}, window: {} });
   await new Promise(resolve => setImmediate(resolve));
-  return { elements, click: async (id = 'dl') => { await elements[id].onclick(); return request; } };
+  return { elements, classes, body: document.body, click: async (id = 'dl') => { await elements[id].onclick(); return request; } };
 }
 (async () => {
+  const html = fs.readFileSync('browser-extension/popup.html', 'utf8');
+  assert.match(html, /<body\b[^>]*\bhidden\b[^>]*>/, '读取会话状态前不绘制弹窗');
+  const input = html.match(/<input [^>]*id="video-detection"[^>]*>/)[0];
+  assert.doesNotMatch(input, /\bchecked\b/, '状态未返回时不闪现已开启的开关');
+  assert.match(html, /\.detection-active \.brand::after\s*\{[^}]*#34C759/i);
+  assert.doesNotMatch(html, /detection-paused|重启浏览器后自动开启/);
+  for (const paused of [false, true]) {
+    let resolveState;
+    const pending = new Promise(resolve => { resolveState = resolve; });
+    const panel = await run('https://www.youtube.com/watch?v=example', {}, pending);
+    assert.equal(panel.body.hidden, true, '延迟回复时不显示临时关闭状态');
+    resolveState(paused);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(panel.body.hidden, false);
+    assert.equal(panel.elements['video-detection'].checked, !paused);
+    assert.equal(panel.classes.has('detection-active'), !paused);
+  }
   const traffic = [];
   const off = await run('https://video.example.org/watch/42', msg => {
     traffic.push(msg.type);
@@ -34,15 +55,19 @@ async function run(url, reply, paused = false) {
   }, true);
   const toggle = off.elements['video-detection'];
   assert.equal(toggle.checked, false);
-  assert.match(off.elements['detection-note'].textContent, /已暂停/);
+  assert.equal(off.classes.has('detection-active'), false);
+  assert.match(off.elements['detection-note'].textContent, /已关闭/);
   assert.equal(off.elements.capture.style.display, 'none');
   assert.deepEqual(traffic, [], '暂停时不自动扫描，不查询自定义网站');
   toggle.checked = true;
   await toggle.onchange();
+  assert.equal(off.classes.has('detection-active'), true);
+  assert.equal(off.elements['detection-note'].textContent, '');
   assert.equal(off.elements.results.children.length, 1, '恢复即显示本次扫描到的资源');
   assert.equal(traffic.includes('scanMedia'), false, '不重复扫描');
   toggle.checked = false;
   await toggle.onchange();
+  assert.equal(off.classes.has('detection-active'), false);
   assert.equal(off.elements.results.children.length, 0);
   assert.equal(off.elements.takeover.checked, true);
   let p = await run('https://movie.douban.com/trailer/326598/#content', { ok: true });
@@ -80,6 +105,7 @@ async function run(url, reply, paused = false) {
   assert.doesNotMatch(labels(p)[0][1], /最新/);
   assert.equal((await p.click()).item, first);
   p = await run('https://example.com/article', ({ type }) => type === 'captureStatus' ? { active: true, items } : type === 'scanMedia' ? { items } : { ok: true });
+  assert.equal(p.elements.capture.textContent, '已捕获 2 条 · 停止');
   assert.deepEqual(labels(p).map(([name]) => name), ['第二段', '第一段']);
   assert.match(labels(p)[0][1], /最新/);
   assert.equal((await p.click()).item, second);

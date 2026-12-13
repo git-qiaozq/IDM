@@ -72,8 +72,7 @@ function worker(session, takeover) {
           drawImage(bitmap) { source = bitmap.url; },
           scale(x, y) { assert.equal(x, y); scale = x; },
           beginPath() {}, fill() {},
-          arc(x, y, r) { marks.push([x - r, y - r, 2 * r, 2 * r].map(v => v * scale)); },
-          fillRect(...rect) { marks.push(rect.map(v => v * scale)); },
+          arc(x, y, r) { marks.push([this.fillStyle, x * scale, y * scale, r * scale]); },
           getImageData: () => ({ source, width: this.width, height: this.height, marks })
         };
       }
@@ -85,9 +84,9 @@ function worker(session, takeover) {
     isQingqueAttachment: () => false
   });
   const bg = js('background');
+  vm.runInContext(js('video-detection'), context);
   vm.runInContext(bg.slice(bg.indexOf('async function enabled()'), bg.indexOf('async function headersFor(')) +
     bg.slice(bg.indexOf('async function scanTabMedia('), bg.indexOf('chrome.runtime.onInstalled.addListener(')), context);
-  vm.runInContext(js('video-detection'), context);
   function send(msg, url = popup) {
     return new Promise(resolve => { if (!receive(msg, { url }, resolve)) resolve(null); });
   }
@@ -95,38 +94,67 @@ function worker(session, takeover) {
     toggle: (paused, url) => send({ type: 'setVideoDetection', tabId: 17, paused }, url) };
 }
 
-test('暂停角标优先，休眠后保持暂停，恢复仅重扫当前页，接管关闭标记复原', async () => {
-  const session = {};
-  let w = worker(session, false);
-  assert.equal((await w.send({ type: 'videoDetectionStatus' })).paused, false);
-  assert.equal(await w.toggle(true, 'https://example.org/'), null);
-  assert.equal((await w.toggle(true)).paused, true);
-  assert.equal(w.actions.text, '', '停用浏览器自带的大文字角标');
+function assertRunningIcon(actions) {
+  assert.equal(actions.text, '', '文字角标不能遮住运行标记');
   for (const size of [16, 32]) {
-    const image = w.actions.icon.imageData[size];
+    const image = actions.icon.imageData[size];
     assert.equal(image.source, new URL(manifest.action.default_icon[size], popup).href);
     assert.equal(image.width, size);
     assert.equal(image.height, size);
-    assert.equal(image.marks.length, 3);
-    for (const [x, y, width, height] of image.marks) {
-      assert.ok(x >= size * 11 / 16 && y >= size * 11 / 16);
-      assert.ok(width > 0 && height > 0 && x + width <= size && y + height <= size);
-    }
+    const scale = size / 16;
+    assert.deepEqual(image.marks, [
+      ['#fff', 13.5 * scale, 13.5 * scale, 2.8 * scale],
+      ['#34C759', 13.5 * scale, 13.5 * scale, 2.2 * scale]
+    ]);
   }
-  assert.match(w.actions.title, /暂停.*接管下载已关闭/);
+}
+
+test('新会话默认关闭，只有扩展面板可以开启，开启时只扫描当前页', async () => {
+  const session = {};
+  const w = worker(session, true);
+  assert.equal((await w.send({ type: 'videoDetectionStatus' })).paused, true);
+  await tick();
+  assert.equal(w.actions.title, 'IDM');
+  assert.deepEqual(w.actions.icon.path, manifest.action.default_icon);
+  assert.equal(w.actions.text, '');
+  assert.equal(await w.toggle(false, 'https://example.org/'), null);
   await w.context.scanTabMedia(17);
   assert.equal(w.scans.length, 0);
-  assert.deepEqual(w.events, [[true, 17]]);
-  w = worker(session, false);
-  assert.equal((await w.send({ type: 'videoDetectionStatus' })).paused, true);
   const result = await w.toggle(false);
+  assert.equal(result.paused, false);
   assert.deepEqual(Array.from(result.scan.items, x => x.url), ['fresh', 'captured']);
   assert.deepEqual(w.scans, [17]);
-  assert.equal(w.actions.text, '关');
-  assert.deepEqual(w.actions.icon.path, manifest.action.default_icon);
   assert.deepEqual(w.events, [[false, 17]]);
+  assert.equal(w.actions.title, 'IDM：视频侦测已开启');
+  assertRunningIcon(w.actions);
+  const restarted = worker({}, true);
+  assert.equal((await restarted.send({ type: 'videoDetectionStatus' })).paused, true);
+  await tick();
+  assert.deepEqual(restarted.actions.icon.path, manifest.action.default_icon);
+});
+
+test('后台唤醒恢复本次会话的开关，关闭接管也不遮住绿点，关闭侦测恢复原图', async () => {
+  const session = {};
+  await worker(session, false).toggle(false);
+  const w = worker(session, false);
+  assert.equal((await w.send({ type: 'videoDetectionStatus' })).paused, false);
+  await tick();
+  assertRunningIcon(w.actions);
+  assert.match(w.actions.title, /已开启.*接管下载已关闭/);
+  assert.deepEqual(w.scans, []);
   await w.toggle(true);
-  assert.equal((await worker({}, true).send({ type: 'videoDetectionStatus' })).paused, false);
+  assert.deepEqual(w.events, [[true, 17]]);
+  assert.deepEqual(w.actions.icon.path, manifest.action.default_icon);
+  assert.equal(w.actions.title, 'IDM：接管下载已关闭');
+  assert.equal(w.actions.text, '');
+  assert.equal((await worker(session, false).send({ type: 'videoDetectionStatus' })).paused, true);
+});
+
+test('只有明确开启过的会话才可恢复侦测', async () => {
+  for (const value of [null, 0, 'false']) {
+    const w = worker({ videoDetectionPaused: value }, true);
+    assert.equal((await w.send({ type: 'videoDetectionStatus' })).paused, true);
+  }
 });
 
 test('已暂停时打开的页面不装按钮，恢复可立即挂载，迟到的状态回复不会重新显示按钮', async () => {

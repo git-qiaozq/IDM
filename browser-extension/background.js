@@ -82,11 +82,14 @@ async function refreshBadge() {
     : (on ? T("IDM：视频侦测已开启") : T("IDM：视频侦测已开启，接管下载已关闭"));
   await Promise.all([
     setDetectionIcon(paused).catch(error => console.warn("IDM toolbar icon", error)),
-    chrome.action.setBadgeText({ text: paused || on ? "" : T("关") }),
-    chrome.action.setBadgeBackgroundColor({ color: "#8E8E93" }),
+    // 接管状态只放在提示里，避免“关”字遮住侦测绿点。
+    chrome.action.setBadgeText({ text: "" }),
     chrome.action.setTitle({ title })
   ]);
 }
+
+// 扩展重载和后台休眠后唤醒都从会话状态同步图标，不依赖安装事件或菜单初始化。
+refreshBadge().catch(error => console.warn("IDM toolbar", error));
 
 // 网盘、登录后才能下的文件要带上浏览器的 Cookie、来源页和 UA，内核才能以同样身份下载
 async function headersFor(url, referrer) {
@@ -1107,13 +1110,12 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     id: "shandian-page", title: T("用 IDM 下载这个视频"), contexts: ["page", "frame", "image"],
     documentUrlPatterns: ["*://*.douyin.com/*", "*://*.xiaohongshu.com/*", "*://*.xinpianchang.com/*"],
   });
-  refreshBadge();
   ping();
   if (details?.reason === "install") {
     try { await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }); } catch (_) {}
   }
 });
-chrome.runtime.onStartup.addListener(() => { refreshBadge(); ping(); });
+chrome.runtime.onStartup.addListener(ping);
 
 // 把浏览器里已经登录着的 PikPak 关联到 IDM（App 用 mypikpak.com/drive/#shandian-link 打开这个页面）。
 // 取走网页存的登录信息后删掉网页那份：同一份登录两边都刷新会互相作废，所以之后网页端会变成未登录

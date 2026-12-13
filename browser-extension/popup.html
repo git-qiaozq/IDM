@@ -11,11 +11,9 @@
   .head img { width: 28px; height: 28px; }
   .head b { font-size: 15px; }
   .brand { position: relative; display: flex; }
-  .detection-paused .brand::after {
+  .detection-active .brand::after {
     content: ""; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px;
-    border-radius: 50%; box-shadow: 0 0 0 1px var(--bg);
-    background: linear-gradient(white,white) 2px center/1px 4px no-repeat,
-                linear-gradient(white,white) 5px center/1px 4px no-repeat, #485568;
+    border-radius: 50%; box-shadow: 0 0 0 1px #fff; background: #34C759;
   }
   .detection { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; cursor: pointer; }
   .detection input[type=checkbox] {
@@ -102,15 +100,15 @@
   input[type=checkbox] { width: 34px; height: 20px; accent-color: var(--tint); }
 </style>
 </head>
-<body>
+<body hidden>
   <div class="head">
     <span class="brand"><img src="icons/icon48.png" alt=""></span><b>IDM</b>
-    <label class="detection" title="控制所有标签页的视频侦测。重启浏览器后自动开启。">
-      视频侦测<input type="checkbox" id="video-detection" role="switch" aria-describedby="detection-note" checked disabled>
+    <label class="detection" title="控制所有标签页的视频侦测。默认关闭，可手动开启。">
+      视频侦测<input type="checkbox" id="video-detection" role="switch" aria-describedby="detection-note" disabled>
     </label>
   </div>
   <div class="detection-note" id="detection-note" role="status"></div>
-  <div class="page" id="page">
+  <div class="page" id="page" hidden>
     <div class="title" id="title"></div>
     <div class="notice-card" id="cloud-notice" hidden>
       <div class="notice-title" id="cloud-notice-title"></div>

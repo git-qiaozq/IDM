@@ -1,5 +1,14 @@
 # What's New
 
+## 0.23.3 · 2026-12-13（开发版）
+
+- The video detection switch now shows its current state as soon as the extension popup opens, without sliding from off to on.
+
+## 0.23.2 · 2026-12-13（开发版）
+
+- Video detection in the full browser extension is off by default. The pause badge is gone. Turn detection on to see a green dot at the bottom right of the toolbar and popup icons.
+- The number of media items captured on the current tab now appears in the popup so the green dot stays visible.
+
 ## 0.23.1 · 2026-12-13（开发版）
 
 - In cloud drive share downloads, hover over a long file name to see its full title.

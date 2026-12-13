@@ -7,16 +7,38 @@ echo "🔄 IDM 浏览器扩展图标更新"
 echo "================================"
 echo ""
 
-# 检查扩展是否已更新
+# Chrome 可能仍从旧路径加载。目录里的版本和浏览器上报的运行版本分别核对。
 EXTENSION_PATH="$HOME/Library/Application Support/IDM/BrowserExtension"
+LEGACY_PATH="$HOME/Library/Application Support/ShandianDownload/BrowserExtension"
+BUNDLED_PATH="/Applications/IDM.app/Contents/Resources/BrowserExtension"
+EXTENSION_ID="pggchniffhkcgigajlapkboikmgdipel"
 if [ ! -f "$EXTENSION_PATH/manifest.json" ]; then
   echo "❌ 扩展目录不存在，请先运行一次 IDM 应用"
   exit 1
 fi
 
-VERSION=$(grep '"version"' "$EXTENSION_PATH/manifest.json" | sed 's/.*"version": "\(.*\)".*/\1/')
-echo "✓ 扩展版本：$VERSION"
-echo "✓ 扩展位置：$EXTENSION_PATH"
+manifest_field() { plutil -extract "$2" raw -o - "$1/manifest.json"; }
+VERSION=$(manifest_field "$EXTENSION_PATH" version)
+echo "IDM 扩展目录  $VERSION  $EXTENSION_PATH"
+if [[ -f "$LEGACY_PATH/manifest.json" && "$(manifest_field "$LEGACY_PATH" key)" == "$(manifest_field "$EXTENSION_PATH" key)" ]]; then
+  legacy_version=$(manifest_field "$LEGACY_PATH" version)
+  echo "旧扩展目录    $legacy_version  $LEGACY_PATH"
+  if [[ "$legacy_version" != "$VERSION" ]]; then
+    echo "两个目录的版本不同。请在浏览器的 IDM 详情页查看加载来源。"
+  fi
+fi
+if [[ -f "$BUNDLED_PATH/manifest.json" ]]; then
+  bundled_version=$(manifest_field "$BUNDLED_PATH" version)
+  echo "主应用内置    $bundled_version"
+  if [[ "$bundled_version" != "$VERSION" ]]; then
+    echo "IDM 下次启动会按内置版本更新扩展文件。"
+  fi
+fi
+if reported=$(defaults read io.github.git-qiaozq.idm extensionLastVersion 2>/dev/null); then
+  echo "浏览器上次向 IDM 报告的版本"
+  echo "$reported"
+fi
+echo "请在扩展详情页核对实际加载的版本和路径。"
 echo ""
 
 # 检查 Chrome 是否在运行
@@ -44,13 +66,13 @@ echo ""
 
 if [ $CHROME_RUNNING -eq 1 ]; then
   echo "Chrome 用户："
-  echo "1. 在 Chrome 中打开：chrome://extensions/"
-  echo "2. 找到 IDM 扩展"
+  echo "1. 在 Chrome 中打开 chrome://extensions/?id=$EXTENSION_ID"
+  echo "2. 核对 IDM 的版本和加载来源"
   echo "3. 点击「重新加载」按钮（🔄）"
   echo ""
-  echo "快捷方式："
-  read -p "   按回车键自动打开 Chrome 扩展页面..." -r
-  open -a "Google Chrome" "chrome://extensions/"
+  if [[ -t 0 ]] && read -r -p "   按回车键自动打开 Chrome 扩展页面..."; then
+    open -a "Google Chrome" "chrome://extensions/?id=$EXTENSION_ID"
+  fi
 fi
 
 if [ $EDGE_RUNNING -eq 1 ]; then
@@ -59,8 +81,7 @@ if [ $EDGE_RUNNING -eq 1 ]; then
   echo "2. 找到 IDM 扩展"
   echo "3. 点击「重新加载」按钮（🔄）"
   echo ""
-  if [ $CHROME_RUNNING -eq 0 ]; then
-    read -p "   按回车键自动打开 Edge 扩展页面..." -r
+  if [[ $CHROME_RUNNING -eq 0 && -t 0 ]] && read -r -p "   按回车键自动打开 Edge 扩展页面..."; then
     open -a "Microsoft Edge" "edge://extensions/"
   fi
 fi
@@ -77,9 +98,5 @@ echo "   → 点击扩展图标，打开「视频侦测」开关"
 echo "   → 工具栏图标右下角应该出现绿色圆点"
 echo ""
 echo "3. 鼠标悬停在图标上"
-echo "   → 关闭时显示：IDM"
-echo "   → 开启时显示：IDM：视频侦测已开启"
-echo ""
-echo "📄 详细报告：output/icon-modification-report.md"
-echo "🎨 视觉测试：output/test-icon-logic.html"
+echo "   → 开启时提示视频侦测已开启，关闭后恢复原图标"
 echo ""

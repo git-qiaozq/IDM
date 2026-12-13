@@ -264,10 +264,14 @@ function setupFeishu(tabId) {
 }
 
 async function main() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [[tab], settings, state] = await Promise.all([
+    chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []),
+    chrome.storage.local.get("takeover").catch(() => null),
+    chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).catch(() => null)
+  ]);
   const box = document.getElementById("takeover");
-  const { takeover = true } = await chrome.storage.local.get("takeover");
-  box.checked = takeover;
+  box.checked = settings?.takeover ?? true;
+  box.disabled = !settings;
   box.onchange = async () => {
     await chrome.storage.local.set({ takeover: box.checked });
     chrome.runtime.sendMessage({ type: "refreshBadge" });
@@ -281,8 +285,10 @@ async function main() {
     controller = new AbortController();
     toggle.checked = !paused;
     toggle.disabled = false;
-    document.body.classList.toggle("detection-paused", paused);
-    note.textContent = paused ? T("已暂停所有标签页的视频侦测。重新开启会扫描当前页面。") : "";
+    document.body.classList.toggle("detection-active", !paused);
+    note.textContent = paused ? T("已关闭所有标签页的视频侦测。开启后会扫描当前页面。") : "";
+    // 首次布局前设置好开关和绿点，避免恢复会话时播放手动切换的动画。
+    document.body.hidden = false;
     return setupPage(tab, paused, scan, controller.signal);
   }
   toggle.onchange = async () => {
@@ -298,7 +304,6 @@ async function main() {
       note.textContent = T("未能切换视频侦测，请重试。");
     }
   };
-  const state = await chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).catch(() => null);
   await show(state?.paused !== false);
   if (!state) note.textContent = T("未能切换视频侦测，请重试。");
 }
@@ -453,7 +458,7 @@ async function setupPage(tab, paused, rescan, signal) {
   const mediaBatchBar = document.getElementById("media-batch-actions");
   const mediaSelectAll = document.getElementById("media-select-all");
   const mediaDownloadSelected = document.getElementById("media-download-selected");
-  if (onFeishuDoc) page.hidden = paused;
+  page.hidden = onFeishuDoc && paused;
   if (isWebPage && host !== "mypikpak.com" && !cloudShare && !onFeishuDoc && !onHuggingFaceRepo) {
     for (const id of ["dl", "scan", "capture", "capture-note", "batch"]) {
       const control = document.getElementById(id);
@@ -717,7 +722,9 @@ async function setupPage(tab, paused, rescan, signal) {
       }
     };
     const setCaptureLabel = () => {
-      capture.textContent = capturing ? T("侦测中 · 停止") : T("侦测本页面音视频");
+      // 本页的捕获数量显示在面板里，避免浏览器的数字角标盖住工具栏绿点。
+      capture.textContent = !capturing ? T("侦测本页面音视频")
+        : capturedCount ? T("已捕获 {n} 条 · 停止", { n: capturedCount }) : T("侦测中 · 停止");
       capture.classList?.toggle("capture-active", capturing);
       capture.classList?.toggle("capture-prominent", !capturing && !onVideoSite);
     };

@@ -122,16 +122,6 @@ function classifyCapturedMedia(details) {
   };
 }
 
-function updateCaptureBadge(tabId, count) {
-  if (tabId == null || !chrome.action?.setBadgeText) return;
-  try {
-    // null 清除标签页覆盖，露出全局的暂停或接管状态。空字符串会一直挡住全局角标。
-    const text = count > 0 ? String(count) : null;
-    chrome.action.setBadgeText({ tabId, text })?.catch?.(() => {});
-    chrome.action.setBadgeBackgroundColor?.({ tabId, color: count > 0 ? '#E0992F' : '#485568' })?.catch?.(() => {});
-  } catch (_) {}
-}
-
 function attachCaptureListener() {
   if (globalThis.videoDetection?.paused || captureListenerAttached || !chrome.webRequest?.onHeadersReceived) return;
   try {
@@ -271,7 +261,6 @@ function handleCapturedResponse(details) {
   const item = classifyCapturedMedia(details);
   if (!item || captureState.items.some(x => x.url === item.url) || captureState.items.length >= 100) return;
   captureState.items.push(item);
-  updateCaptureBadge(captureState.tabId, captureState.items.length);
   // session 存储在浏览器内存中；停止捕获、过期、标签页关闭或浏览器退出时清除。
   const snapshot = { ...captureState, items: [...captureState.items] };
   captureWrites = captureWrites.then(() => chrome.storage.session.set({ [captureKey]: snapshot })).catch(() => {});
@@ -283,7 +272,6 @@ async function startNetworkCapture(tabId, pageURL, title) {
   if (!(await chrome.permissions.contains({ permissions: ['webRequest'] })) || globalThis.videoDetection?.paused) return false;
   const url = new URL(pageURL);
   if (!['http:', 'https:'].includes(url.protocol)) return false;
-  if (captureState && captureState.tabId !== tabId) updateCaptureBadge(captureState.tabId, 0);
   // 来源页的查询参数可能包含私密数据；仅保留地址路径。
   url.username = ''; url.password = ''; url.search = ''; url.hash = '';
   captureState = { tabId, pageURL: url.href, title: (title || T('视频')).slice(0, 100), expires: Date.now() + captureTTL, items: [] };
@@ -291,7 +279,6 @@ async function startNetworkCapture(tabId, pageURL, title) {
   if (globalThis.videoDetection?.paused) { await stopNetworkCapture(); return false; }
   attachCaptureListener();
   if (!captureListenerAttached) { await stopNetworkCapture(); return false; }
-  updateCaptureBadge(tabId, 0);
   if (chrome.scripting?.executeScript) {
     chrome.scripting.executeScript({ target: { tabId }, func: installClickTracker }).catch(() => {});
   }
@@ -302,11 +289,8 @@ async function stopNetworkCapture() {
   const prevTabId = captureState?.tabId;
   captureState = null;
   detachCaptureListener();
-  if (prevTabId != null) {
-    updateCaptureBadge(prevTabId, 0);
-    if (chrome.scripting?.executeScript) {
-      chrome.scripting.executeScript({ target: { tabId: prevTabId }, func: removeClickTracker }).catch(() => {});
-    }
+  if (prevTabId != null && chrome.scripting?.executeScript) {
+    chrome.scripting.executeScript({ target: { tabId: prevTabId }, func: removeClickTracker }).catch(() => {});
   }
   await captureWrites;
   // 此权限只服务临时侦测，结束后主动撤销，下次需重新授权。
@@ -355,7 +339,6 @@ async function syncCaptureDetection() {
     attachCaptureListener();
     if (!captureListenerAttached) return stopNetworkCapture();
   }
-  updateCaptureBadge(current.tabId, paused ? 0 : current.items.length);
   if (chrome.scripting?.executeScript) {
     await chrome.scripting.executeScript({
       target: { tabId: current.tabId }, func: paused ? removeClickTracker : installClickTracker
