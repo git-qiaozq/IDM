@@ -1,8 +1,11 @@
 // 会话开关仅由扩展面板修改。后台休眠后从 session 恢复，不把媒体记录开放给内容脚本。
 var videoDetection = (() => {
   const key = "videoDetectionPaused";
-  let paused = false;
-  const ready = chrome.storage.session.get(key).then(data => { paused = data[key] === true; });
+  let paused = true;  // 默认关闭侦测
+  const ready = chrome.storage.session.get(key).then(data => {
+    // session 中有明确值时使用该值，否则保持默认关闭
+    if (data[key] !== undefined) paused = data[key] === true;
+  });
   let changes = ready;
 
   async function setPaused(value, tabId) {
