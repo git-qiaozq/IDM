@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.12 · 2026-12-14（开发版）
+
+- This build checks for repeated Keychain prompts during updates and startup. Other features are unchanged.
+
 ## 0.23.11 · 2026-12-14（开发版）
 
 - This build checks whether saved subtitle keys activate automatically after an update. Other features are unchanged.
