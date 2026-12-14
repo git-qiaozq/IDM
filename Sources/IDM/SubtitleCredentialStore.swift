@@ -43,7 +43,13 @@ final class SubtitleCredentialStore: @unchecked Sendable {
         guard Bundle.main.bundleURL.pathExtension == "app",
               Bundle.main.bundleIdentifier == "io.github.git-qiaozq.idm",
               NSClassFromString("XCTestCase") == nil else { return nil }
-        return SubtitleCredentialStore(defaults: .standard, vault: DeviceSubtitleVault())
+        let original = DeviceSubtitleVault()
+        if let digest = Bundle.main.object(forInfoDictionaryKey: "IDMSubtitleHelperSHA256") as? String {
+            let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/idm-subtitle-keychain")
+            return SubtitleCredentialStore(defaults: .standard, vault:
+                DevelopmentSubtitleVault(helper: helper, digest: digest, original: original))
+        }
+        return SubtitleCredentialStore(defaults: .standard, vault: original)
     }()
     static let key = "subtitlePolishConfig"
     // While earlier builds still have plaintext, only write sanitized settings to a separate slot.

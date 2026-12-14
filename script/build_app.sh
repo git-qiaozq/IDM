@@ -2,7 +2,7 @@
 # build_app.sh [run|package] —— 编译、打包成 dist/IDM.app（run 时顺便打开）
 # ARCH=arm64|x86_64 指定芯片（默认本机）；本机以外的芯片只打包到 dist/<芯片>/，不会打开
 set -euo pipefail
-APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.23.9"
+APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.23.10"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in arm64) GOARCH=arm64 ;; x86_64) GOARCH=amd64 ;; *) echo "ARCH 只能是 arm64 或 x86_64"; exit 1 ;; esac
@@ -180,7 +180,15 @@ codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.mcp" --tim
 # 换成同一张证书签，身份跟着 App 走，读「下载」的授权才可能沿用（11-15 老弹授权框的诱因之一）
 codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.engine" --timestamp=none "$APP/Contents/Resources/gopeed"
 codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID.ytdlp" --timestamp=none "$APP/Contents/Resources/yt-dlp_macos/yt-dlp_macos"
-codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+# 没有 Apple 开发者身份时，本机安装版单独固定钥匙串组件，不改变发布包签名。
+if [[ "${1:-}" == "--install-dev" && "$DEV_BUILD" == 1 && "$ARCH" == "$(uname -m)" &&
+      ( "$CODESIGN_IDENTITY" == "-" || -f "$HOME/Library/Application Support/IDM-Development/identity" ) ]]; then
+  local_identity="$(python3 "$ROOT/script/dev_signing.py" "$APP")"
+  codesign --force --sign "$local_identity" --keychain "$HOME/Library/Keychains/login.keychain-db" \
+    --identifier "$BUNDLE_ID" --options runtime --timestamp=none "$APP"
+else
+  codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+fi
 codesign --verify --strict "$APP"
 echo "打包完成：$APP"
 lipo -info "$APP/Contents/MacOS/$EXECUTABLE_NAME" "$APP/Contents/Resources/gopeed"

@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.10 · 2026-12-14（开发版）
+
+- IDM now reuses saved subtitle keys across app updates to reduce repeated Keychain prompts. macOS may still ask for permission the first time you use an existing key.
+
 ## 0.23.9 · 2026-12-14（开发版）
 
 - Closing the last window hides IDM from the Dock while downloads continue in the background. Open IDM from the menu bar to restore the window and Dock icon.
