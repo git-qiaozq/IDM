@@ -136,6 +136,7 @@ struct VideoJob: Codable, Identifiable {
     var filePath: String?
     var downloaded: Int64 = 0
     var total: Int64 = 0
+    var estimatedTotal: Int64?   // 仅用于显示，不能作为文件完整性依据
     var progress: Double?
     var speed: Int64 = 0
     var state: State = .running
@@ -932,12 +933,14 @@ final class VideoSiteRunner: @unchecked Sendable {
             "--print", "before_dl:SDMEDIAID %(id)s",
             "--print", "before_dl:SDUPLOADER %(uploader,channel).220j",
             "--print", "before_dl:SDFMT %(format_id)s",
-            "--print", "before_dl:SDSIZE %(filesize)s %(requested_formats.0.filesize)s %(requested_formats.1.filesize)s",
+            "--print", "before_dl:SDSIZE %(filesize)s %(requested_formats.0.filesize)s %(requested_formats.1.filesize)s "
+                + "%(filesize_approx)s %(requested_formats.0.filesize_approx)s %(requested_formats.1.filesize_approx)s "
+                + "%(duration)s %(tbr)s",
             "--print", "before_dl:SDTHUMB %(thumbnail)s",
             "--print", "before_dl:SDISLIVE %(is_live)s",
             "--print", "before_dl:SDDEST %(filename)s",
             "--print", "after_move:SDFILE %(filepath)s",
-            "--progress-template", "download:SDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.fragment_index)s %(progress.fragment_count)s %(progress.status)s",
+            "--progress-template", "download:SDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.fragment_index)s %(progress.fragment_count)s %(progress.status)s %(progress.total_bytes_estimate)s",
         ]
         let result = try run(bin, progress + args, id: id, state: state, output: { line in
             if let job = state.apply(line) { update(job) }
@@ -1460,6 +1463,9 @@ final class JobState: @unchecked Sendable {
     private var parts = 1          // 视频+音频分开下时是 2
     private var finishedParts = 0
     private var partSizes: [Int64] = []
+    private var estimatedParts: [Int64] = []
+    private var metadataEstimate: Int64 = 0
+    private var currentEstimate: Int64 = 0
     private var maxProgress: Double = 0
     // 速度按最近 3 秒实际下到的字节自己算：yt-dlp 每个新分块都从头估，开头几个包能报出 200 MB/s（10-29 实测）
     private var samples: [(Date, Int64)] = []
@@ -1551,13 +1557,24 @@ final class JobState: @unchecked Sendable {
                 parts = max(1, line.dropFirst(6).split(separator: "+").count)
             }
             else if line.hasPrefix("SDSIZE ") {
-                let sizes = line.dropFirst(7).split(separator: " ").map(Self.byteCount)
+                let fields = line.dropFirst(7).split(separator: " ")
+                let sizes = fields.prefix(3).map(Self.byteCount)
                 partSizes = parts == 1 ? Array(sizes.prefix(1)) : Array(sizes.dropFirst().prefix(parts))
                 job.total = partSizes.count == parts && partSizes.allSatisfy { $0 > 0 } ? partSizes.reduce(0, +) : 0
+                if job.site == "X", job.isLive != true, fields.count >= 6 {
+                    let estimates = fields[3...5].map(Self.byteCount)
+                    metadataEstimate = estimates[0]
+                    estimatedParts = parts == 1 ? [estimates[0]] : Array(estimates.dropFirst().prefix(parts))
+                    if metadataEstimate == 0, fields.count >= 8,
+                       let duration = Double(fields[6]), let kbps = Double(fields[7]), duration > 0, kbps > 0 {
+                        metadataEstimate = Self.estimate(duration * kbps * 125)
+                    }
+                    updateEstimate()
+                }
             }
             else if line.hasPrefix("SDPROG ") {
                 let fields = line.split(separator: " ")
-                guard fields.count == 6, finishedParts < parts,
+                guard fields.count >= 6, finishedParts < parts,
                       fields[5] == "downloading" || fields[5] == "finished" else { return nil }
                 let done = Self.byteCount(fields[1])
                 let reportedTotal = Self.byteCount(fields[2])
@@ -1565,6 +1582,7 @@ final class JobState: @unchecked Sendable {
                 if finished {
                     finishedBytes += done > 0 ? done : reportedTotal
                     currentTotal = 0
+                    currentEstimate = 0
                     finishedParts += 1
                 } else if reportedTotal > 0 {
                     currentTotal = reportedTotal
@@ -1580,19 +1598,36 @@ final class JobState: @unchecked Sendable {
                 } else {
                     job.total = 0
                 }
-                // 分片按已完成片数显示进度，字节总量只使用明确的大小。
                 let fragmentCount = Self.byteCount(fields[4])
+                let fragmentIndex = Self.byteCount(fields[3])
+                if job.site == "X", job.isLive != true {
+                    if !finished {
+                        let reported = fields.count > 6 ? Self.byteCount(fields[6]) : 0
+                        if reported > done {
+                            currentEstimate = reported
+                        } else if fragmentIndex > 0 && fragmentIndex < fragmentCount {
+                            currentEstimate = Self.estimate(Double(done) * Double(fragmentCount) / Double(fragmentIndex))
+                        }
+                    }
+                    updateEstimate()
+                }
                 let partProgress: Double
                 if finished {
                     partProgress = 0
                 } else if partTotal > 0 {
                     partProgress = min(1, Double(done) / Double(partTotal))
+                } else if fragmentCount > 0 && fragmentIndex > 0 {
+                    partProgress = min(1, Double(fragmentIndex) / Double(fragmentCount))
                 } else {
-                    partProgress = fragmentCount > 0 ? min(1, Double(Self.byteCount(fields[3])) / Double(fragmentCount)) : 0
+                    partProgress = 0
                 }
                 let rawProgress: Double
                 if finishedParts >= parts {
                     rawProgress = 0.99
+                } else if job.site == "X", job.isLive != true, job.total > 0 {
+                    rawProgress = min(0.99, Double(job.downloaded) / Double(job.total))
+                } else if job.site == "X", let estimate = job.estimatedTotal, partProgress == 0, !finished {
+                    rawProgress = min(0.99, Double(job.downloaded) / Double(estimate))
                 } else if parts > 1 {
                     rawProgress = finishedParts == 0 ? partProgress * 0.90 : 0.90 + partProgress * 0.09
                 } else {
@@ -1619,6 +1654,31 @@ final class JobState: @unchecked Sendable {
         }
     }
 
+    private static func estimate(_ bytes: Double) -> Int64 {
+        guard bytes > 0, bytes < Double(Int64.max / 4) else { return 0 }
+        return Int64(bytes)
+    }
+
+    // X 的分片流经常没有 Content-Length。分轨时必须把音频也算进去，不能把视频轨大小当成整个任务。
+    private func updateEstimate() {
+        job.estimatedTotal = nil
+        guard job.total == 0, finishedParts < parts else { return }
+        var combined = finishedBytes
+        for index in finishedParts..<parts {
+            let exact = index == finishedParts && currentTotal > 0 ? currentTotal :
+                (partSizes.indices.contains(index) ? partSizes[index] : 0)
+            let approx = index == finishedParts && currentEstimate > 0 ? currentEstimate :
+                (estimatedParts.indices.contains(index) ? estimatedParts[index] : 0)
+            let size = exact > 0 ? exact : approx
+            guard size > 0 else {
+                combined = metadataEstimate
+                break
+            }
+            combined += size
+        }
+        if combined > job.downloaded { job.estimatedTotal = combined }
+    }
+
     private static func byteCount(_ field: Substring) -> Int64 {
         guard let value = Double(field), value > 0, value < Double(Int64.max / 4) else { return 0 }
         let count = Int64(value)
@@ -1631,6 +1691,10 @@ final class JobState: @unchecked Sendable {
         finishedParts = 0
         currentTotal = 0
         partSizes = []
+        estimatedParts = []
+        currentEstimate = 0
+        metadataEstimate = 0
+        job.estimatedTotal = nil
         maxProgress = 0
         job.downloaded = 0
         job.total = 0
@@ -1771,6 +1835,7 @@ final class JobState: @unchecked Sendable {
             if ok, let size, size > 0 {
                 job.state = .done
                 job.total = size
+                job.estimatedTotal = nil
                 job.downloaded = size
                 job.progress = 1.0
             }

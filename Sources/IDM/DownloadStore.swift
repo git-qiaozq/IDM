@@ -66,6 +66,7 @@ struct Item: Identifiable, Equatable {
     }
     var archiveProgress: ArchiveProgress?
     var progressOverride: Double? = nil
+    var estimatedTotal: Int64? = nil
     var canPause: Bool {
         switch source {
         case .engine: true
@@ -95,6 +96,21 @@ struct Item: Identifiable, Equatable {
         if status == .running, isLive || videoStage == .preparing { return 0 }
         if let cloudProgress { return min(1, max(0, Double(cloudProgress) / 100)) }
         return progress
+    }
+
+    var isThunder: Bool { if case .thunder = source { return true }; return false }
+
+    var rowShowsActivity: Bool {
+        facebookRowIsWorking || videoStage == .preparing ||
+            (status == .running && total == 0 && cloudProgress == nil && !isThunder && rowProgressFraction == 0)
+    }
+
+    var xDownloadPercent: String? {
+        guard case .video = source, origin == "X", !isLive,
+              status == .running || status == .paused,
+              videoStage != .preparing, videoStage?.isPostProcessing != true,
+              rowProgressFraction > 0 || total > 0 || estimatedTotal != nil else { return nil }
+        return "\(min(99, Int(rowProgressFraction * 100)))%"
     }
 
     var facebookRowIsWorking: Bool {
@@ -1819,14 +1835,16 @@ final class DownloadStore: ObservableObject {
         return true
     }
 
-    /// 信息流点击不弹窗或抢焦点。重复点击沿用原任务，失败后使用这次点击的浏览器会话重试。
-    func startXButtonVideo(_ link: String, headers: [String: String]) {
-        let key = Self.linkKey(link)
-        if let existing = items.first(where: { $0.linkKey == key }) {
-            if case .failed = existing.status { retry(existing, videoHeaders: headers); return }
-            if existing.isActive || !existing.fileGone { return }
+    /// X 悬浮按钮始终先确认，不受普通链接的免确认偏好影响。
+    func requestXButtonVideo(_ link: String, headers: [String: String],
+                             present: @MainActor (NewTaskModel) -> Void = { NewTaskPanels.shared.present($0) }) {
+        seenClipboard.insert(link)
+        if let existing = items.first(where: { $0.linkKey == Self.linkKey(link) }),
+           !Self.isFailedStatus(existing.status), existing.isActive || !existing.fileGone {
+            reveal(existing: existing, retryLink: link, headers: headers)
+            return
         }
-        start(link: link, headers: headers, showWindow: false)
+        present(NewTaskModel(links: [link], headers: headers, name: nil, store: self, fromXButton: true))
     }
 
     /// idm://add 带 confirm=0：不弹确认框，按默认规则直接下
@@ -2196,8 +2214,14 @@ final class DownloadStore: ObservableObject {
               let detectedKind = LinkKind.of(link) else { return }
         let kind: LinkKind = forceVideo ? .videoSite : detectedKind
         let key = Self.linkKey(link)
+        var failedVideoIndex: Int?
         if !forceNew, let existing = items.first(where: { $0.linkKey == key && $0.id != replacingThunderID }) {
-            if !existing.isActive && existing.fileGone {
+            if kind == .videoSite, videoOptions != nil, LinkKind.xStatusID(link) != nil,
+               Self.isFailedStatus(existing.status), case .video(let id) = existing.source,
+               let index = videoJobs.firstIndex(where: { $0.id == id && $0.state == .failed }) {
+                // 用户已在确认窗重新选择画质和保存位置。沿用原任务编号和本次浏览器会话。
+                failedVideoIndex = index
+            } else if !existing.isActive && existing.fileGone {
                 remove(existing, moveFiles: false)
             } else {
                 reveal(existing: existing, retryLink: link, headers: headers, name: name, forceVideo: forceVideo)
@@ -2225,8 +2249,15 @@ final class DownloadStore: ObservableObject {
             var job = VideoJob(url: link, title: title, site: site, options: videoOptions ?? VideoOptions.current, outputDirectory: dir.path)
             if let mcpVideoID { job.id = mcpVideoID }
             if isLive { job.isLive = true }
-            videoJobs.append(job)
-            guard saveVideos() else { videoJobs.removeLast(); return }
+            if let index = failedVideoIndex {
+                let old = videoJobs[index]
+                job.id = old.id
+                videoJobs[index] = job
+                guard saveVideos() else { videoJobs[index] = old; return }
+            } else {
+                videoJobs.append(job)
+                guard saveVideos() else { videoJobs.removeLast(); return }
+            }
             batchChime.register(job.id.uuidString, group: batch)
             rebuild()
             selectedID = job.id.uuidString
@@ -3860,6 +3891,7 @@ final class DownloadStore: ObservableObject {
             job.options = original.options?.forRetry(confirmedAI: confirmedAI)
             job.state = .running; job.error = nil
             job.downloaded = 0; job.total = 0; job.speed = 0
+            job.estimatedTotal = nil; job.progress = nil
             job.subtitleNotice = nil; job.subtitleResultStatus = nil; job.subtitleDidTranslate = nil
             job.stage = .preparing
             job.subtitleOutputPath = nil
@@ -4051,7 +4083,7 @@ final class DownloadStore: ObservableObject {
                     status: status, downloaded: j.downloaded, total: j.total, speed: j.speed,
                     file: j.filePath.map { URL(fileURLWithPath: $0) }, createdAt: j.createdAt, thumbRemote: j.thumbnailURL,
                     linkKey: videoLinkKey, subtitleNotice: j.subtitleNotice.map(SubtitleExportCaution.compactDisplay), subtitleResultStatus: j.subtitleResultStatus, videoStage: j.state == .running ? (j.stage ?? .preparing) : nil,
-                    isLive: j.isLive == true, progressOverride: j.progress)
+                    isLive: j.isLive == true, progressOverride: j.progress, estimatedTotal: j.estimatedTotal)
         if j.state == .failed { it.failureContext = j.failureContext }
         if j.state == .done, j.subtitleProcessing == true {
             let label = j.stage == .transcribing ? L("正在转写语音") : L("正在翻译字幕")

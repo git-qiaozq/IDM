@@ -1276,7 +1276,7 @@ struct TaskRow: View {
                     .padding(.top, 2)
                 } else {
                     ProgressBar(value: item.rowProgressFraction, dim: item.status == .paused || item.isResolving || item.checking,
-                                busy: item.facebookRowIsWorking || item.videoStage == .preparing || (item.status == .running && item.total == 0 && item.cloudProgress == nil && !item.isThunder),
+                                busy: item.rowShowsActivity,
                                 finishing: item.videoStage == .merging || (item.videoStage == .converting && item.progress <= 0.05) || item.archiveProgress?.packing == true)
                         .padding(.top, 7)
                 }
@@ -1401,6 +1401,9 @@ struct TaskRow: View {
     }
 
     private var sizeText: String {
+        if item.total == 0, let estimate = item.estimatedTotal, estimate > item.downloaded {
+            return String(format: L("%@ / 约 %@"), item.downloaded.bytesText, estimate.bytesText)
+        }
         if item.total == 0 {
             return item.downloaded > 0 ? String(localized: "已下载 \(item.downloaded.bytesText)") : ""
         }
@@ -1436,7 +1439,8 @@ struct TaskRow: View {
         }
     }
     private var secondary: String {
-        switch item.status {
+        if let percent = item.xDownloadPercent { return percent }
+        return switch item.status {
         case .running where item.cloudProgress == 100: L("正在准备取回本机")
         case .running where item.cloudProgress != nil: String(localized: "\(item.cloudProgress ?? 0)%，完成后取回本机")
         case .running where item.isThunder: item.avgSpeed > 0 ? String(localized: "写入约 \(item.avgSpeed.speedText)") : L("状态以迅雷为准")
@@ -1473,7 +1477,6 @@ struct TaskRow: View {
 private extension Item {
     var isResolving: Bool { if case .resolving = status { return true }; return false }
     var isFailed: Bool { if case .failed = status { return true }; return false }
-    var isThunder: Bool { if case .thunder = source { return true }; return false }
     var isBaidu: Bool { if case .baidu = source { return true }; return false }
     /// 下载中的 BT 电影可以边下边播
     var canStream: Bool {

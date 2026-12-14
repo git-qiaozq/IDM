@@ -9,10 +9,10 @@ const feed = 'https://x.com/home';
 const post = 'https://x.com/example/status/2128537845342130452';
 
 // 运行前台按钮和后台消息处理，最后一步拦住发往本机的请求。
-function setup() {
+function setup(page = feed) {
   let listener, move;
   const requests = [], messages = [];
-  const sender = { url: feed, tab: { id: 12, url: feed }, frameId: 0 };
+  const sender = { url: page, tab: { id: 12, url: page }, frameId: 0 };
   const send = msg => new Promise(resolve => listener(msg, sender, resolve));
   const chrome = { runtime: {
     id: 'test', onMessage: { addListener(fn) { listener = fn; } },
@@ -25,7 +25,11 @@ function setup() {
 
   const article = {
     matches: s => s.includes('article'), times: [], slots: [],
-    querySelectorAll(s) { return s.includes('time') ? this.times : this.slots; }
+    querySelectorAll(s) {
+      if (s.includes('time')) return this.times;
+      if (s.includes('/analytics')) return this.slots.filter(el => el.href);
+      return this.slots;
+    }
   };
   function child(parentElement, href) {
     return {
@@ -47,16 +51,17 @@ function setup() {
   article.slots.push(slot, video);
   const button = { dataset: {}, setAttribute() {}, addEventListener(type, fn) { this[type] = fn; } };
   const host = { style: {}, attachShadow: () => ({ querySelector: () => button }) };
+  const location = new URL(page);
   const document = {
     createElement: () => host, documentElement: { appendChild(el) { el.parentNode = this; } },
     elementFromPoint: () => video, querySelectorAll: s => s === 'video' ? [other, video] : [],
     addEventListener(type, fn) { if (type === 'mousemove') move = fn; }
   };
   vm.runInNewContext(source('video-button') + '\ninstallIDMVideoButton()', {
-    chrome: { runtime: { ...chrome.runtime, onMessage: undefined } }, URL, location: new URL(feed), document, AbortController,
+    chrome: { runtime: { ...chrome.runtime, onMessage: undefined } }, URL, location, document, AbortController,
     innerWidth: 1200, innerHeight: 800, addEventListener() {}, clearTimeout, setTimeout() {}
   });
-  return { article, child, time, slot, video, button, requests, messages, sender, send,
+  return { document, location, article, child, time, slot, video, button, requests, messages, sender, send,
     hover: () => move({ clientX: 90, clientY: 110, composedPath: () => [video] }),
     click: (isTrusted = true) => button.click({ isTrusted, preventDefault() {}, stopPropagation() {} })
   };
@@ -143,7 +148,7 @@ test('时间链接缺失、冲突或悬停后换帖、播放器移除时提示�
   }
 });
 
-test('直接下载入口拒绝非 X 页面、子框架、非帖子和未指定媒体的请求', async () => {
+test('确认下载入口拒绝非 X 页面、子框架、非帖子和未指定媒体的请求', async () => {
   const h = setup();
   const send = url => h.send({ type: 'downloadXVideo', url });
   for (const url of [post, feed, post + '/photo/2', post + '/video/0', post + '/video/2?x=1',
@@ -154,4 +159,78 @@ test('直接下载入口拒绝非 X 页面、子框架、非帖子和未指定�
   h.sender.url = h.sender.tab.url = 'https://notx.com/';
   assert.equal((await send(post + '/video/1')).ok, false);
   assert.equal(h.requests.length, 0);
+});
+
+test('原帖的时间没有链接时沿用当前帖地址，保留混合媒体的序号', async () => {
+  const h = setup(post + '?s=20');
+  h.article.times = [];
+  h.article.slots.unshift(h.child(h.article, post + '/photo/1'));
+  h.hover();
+  await h.click();
+  assert.equal(h.requests[0]?.[0], post + '/video/2');
+});
+
+test('帖子详情只有未链接的主帖时可定位，页面切换后拒绝使用旧选择', async () => {
+  for (const changed of [false, true]) {
+    const h = setup(post);
+    h.article.times = [];
+    h.document.querySelectorAll = s => s === 'video' ? [h.video] : [h.article];
+    h.hover();
+    if (changed) h.location.pathname = '/someone/status/555';
+    await h.click();
+    assert.deepEqual(h.requests.map(x => x[0]), changed ? [] : [post + '/video/1']);
+  }
+});
+
+test('详情页的回复和引用视频不得套用主帖地址', async () => {
+  const reply = setup(post);
+  reply.time.href = '/another/status/987';
+  reply.hover();
+  await reply.click();
+  assert.equal(reply.requests[0]?.[0], 'https://x.com/another/status/987/video/1');
+  const quote = setup(post);
+  quote.article.times = [];
+  quote.slot.parentElement = { matches: s => s.includes('div[role="link"]'), querySelector: () => true,
+    parentElement: quote.article, querySelectorAll: s => quote.article.querySelectorAll(s) };
+  quote.hover();
+  await quote.click();
+  assert.equal(quote.requests.length, 0);
+});
+
+test('独立视频详情没有 article 也能保留地址中的媒体序号', async () => {
+  const h = setup(post + '/video/3?ref=share');
+  h.slot.parentElement = null;
+  h.document.querySelectorAll = s => s === 'video' ? [h.video] : [];
+  h.hover();
+  await h.click();
+  assert.equal(h.requests[0]?.[0], post + '/video/3');
+});
+
+test('详情页中多个帖子同时出现时，只用主帖自己的时间或媒体证据', async () => {
+  for (const kind of ['time', 'analytics', 'another', 'none']) {
+    const h = setup(post);
+    h.article.times = kind === 'time' ? [h.child(h.article)] : [];
+    h.document.querySelectorAll = s => s === 'video' ? [h.video] : [h.article, {matches: () => true}];
+    if (kind === 'analytics' || kind === 'another') {
+      const link = h.child(h.article, (kind === 'analytics' ? post : '/example/status/999') + '/analytics');
+      const query = h.article.querySelectorAll.bind(h.article);
+      h.article.querySelectorAll = s => s.includes('/analytics') ? [link] : query(s);
+    }
+    h.hover();
+    await h.click();
+    assert.deepEqual(h.requests.map(r => r[0]), ['time','analytics'].includes(kind) ? [post + '/video/1'] : [], kind);
+  }
+});
+
+test('详情弹层覆盖信息流时选弹层视频，不取下层播放器', async () => {
+  const h = setup(post + '/video/2');
+  h.slot.parentElement = null;
+  const dialog = {querySelectorAll: () => [h.video]};
+  h.video.closest = s => s.includes('dialog') ? dialog : null;
+  const underneath = h.child(h.article, '/neighbor/status/999/video/1');
+  underneath.getBoundingClientRect = h.video.getBoundingClientRect;
+  h.document.querySelectorAll = () => [underneath, h.video];
+  h.hover();
+  await h.click();
+  assert.equal(h.requests[0]?.[0], post + '/video/2');
 });

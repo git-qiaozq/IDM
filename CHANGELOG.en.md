@@ -1,5 +1,11 @@
 # What's New
 
+## 0.23.15 · 2026-12-14（开发版）
+
+- Click the IDM icon on an X video in your feed or on a post to choose quality, audio options and a save location before downloading.
+- Fixed an issue that prevented IDM from identifying the selected video on some X posts.
+- X video downloads now show progress and file size when available. Estimated sizes are marked “about”.
+
 ## 0.23.14 · 2026-12-14（开发版）
 
 - Updated the download engine and bundled video extractor. The new extractor is available on first launch without a separate update.

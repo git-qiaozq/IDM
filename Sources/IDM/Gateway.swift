@@ -33,7 +33,7 @@ final class Gateway: @unchecked Sendable {
         return true
     }
 
-    /// 仅完整版的 X 悬浮按钮可跳过本次确认。只接受已定位到具体媒体的规范地址。
+    /// 仅完整版扩展可以为选中的 X 视频打开确认窗。
     static func allowsXVideoButton(origin: String?, path: String, url: String) -> Bool {
         origin == extensionOrigin && path == "/extension/add"
             && url.wholeMatch(of: #/https://x\.com/[A-Za-z0-9_]{1,15}/status/[1-9][0-9]{0,19}/video/[1-9][0-9]{0,2}/#) != nil
@@ -396,7 +396,7 @@ final class Gateway: @unchecked Sendable {
             }
             let accepted = await MainActor.run {
                 guard let store else { return false }
-                store.startXButtonVideo(url, headers: headers)
+                store.requestXButtonVideo(url, headers: headers)
                 return true
             }
             return (accepted ? 200 : 503, json(["ok": accepted]))

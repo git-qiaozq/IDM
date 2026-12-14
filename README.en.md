@@ -162,7 +162,7 @@ In this Quark Drive example, select two files and click **Download with IDM** in
 
 | Source | How to Add |
 | --- | --- |
-| X | Click the IDM icon in the upper-right corner of a video in your feed to download that video directly. If IDM can’t identify it, open the original post and try again. You can also paste the post link into IDM. |
+| X | Click the IDM icon on a video in your feed or on a post. Choose the quality, audio options and save location, then confirm. Estimated sizes are labeled “about”. |
 | YouTube, Bilibili, Weibo, Douban trailers, Xigua, Kuaishou, Vimeo | Copy & paste or send via the browser extension; highest quality by default (H.264 / AAC preferred) |
 | Douyin, Xiaohongshu, Xinpianchang | Click the floating IDM icon on the video or choose **Download this video** in the full extension (watermark-free where available) |
 | WeChat Channels | Copy the share link and click Download. The full extension resolves the video in the background using your signed-in Tencent Yuanbao session |

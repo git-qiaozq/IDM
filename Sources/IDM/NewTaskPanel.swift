@@ -54,12 +54,20 @@ final class NewTaskPanels {
     }
 
     func present(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil) {
-        if let open = panels.first(where: { $0.isVisible && panelLinks[ObjectIdentifier($0)] == links }) {
-            NSApp.activate(ignoringOtherApps: true)
-            open.makeKeyAndOrderFront(nil)
-            return
-        }
-        let model = NewTaskModel(links: links, headers: headers, name: name, store: store, forceVideo: forceVideo, knownSize: knownSize)
+        if bringForward(links) { return }
+        present(NewTaskModel(links: links, headers: headers, name: name, store: store, forceVideo: forceVideo, knownSize: knownSize))
+    }
+
+    private func bringForward(_ links: [String]) -> Bool {
+        guard let open = panels.first(where: { $0.isVisible && panelLinks[ObjectIdentifier($0)] == links }) else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        open.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    func present(_ model: NewTaskModel) {
+        let links = model.links
+        if model.fromXButton && bringForward(links) { return }
         let panel = DownloadConfirmationPanel(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         panelLinks[ObjectIdentifier(panel)] = links
         cancelledLinks = cancelledLinks.filter { Date().timeIntervalSince($0.value) < 600 }
@@ -79,6 +87,7 @@ final class NewTaskPanels {
         panel.title = L("新建下载任务")
         panel.titleVisibility = .hidden  // 标题画在内容里居中，和迅雷一致
         panel.titlebarAppearsTransparent = true
+        if model.fromXButton { panel.collectionBehavior.insert(.moveToActiveSpace) }
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -101,6 +110,7 @@ final class NewTaskModel: ObservableObject {
     let headers: [String: String]
     let kind: LinkKind?
     let forceVideo: Bool
+    let fromXButton: Bool
     weak var store: DownloadStore?
     var cancel: () -> Void = {}
     var close: () -> Void = {}
@@ -122,7 +132,8 @@ final class NewTaskModel: ObservableObject {
     private let nameFromBrowser: String?
     private let defaultDir: URL
 
-    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil) {
+    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil, fromXButton: Bool = false) {
+        self.fromXButton = fromXButton
         self.links = links
         self.headers = headers
         self.forceVideo = forceVideo
@@ -264,7 +275,7 @@ final class NewTaskModel: ObservableObject {
             recent.removeAll { $0 == dir.path }; recent.insert(dir.path, at: 0)
             UserDefaults.standard.set(Array(recent.prefix(5)), forKey: "recentDirs")
         }
-        if dontAsk { NewTaskPanels.ask = false }
+        if dontAsk && !fromXButton { NewTaskPanels.ask = false }
         var videoOptions: VideoOptions?
         if kind == .videoSite {
             VideoOptions.current = video
@@ -577,10 +588,15 @@ struct NewTaskView: View {
 
     private var footer: some View {
         HStack {
-            Toggle("以后不再询问，直接下载", isOn: $model.dontAsk).toggleStyle(.checkbox).font(.system(size: 12.5))
+            if !model.fromXButton {
+                Toggle("以后不再询问，直接下载", isOn: $model.dontAsk).toggleStyle(.checkbox).font(.system(size: 12.5))
+            }
             Spacer()
-            // 取消用左上角关闭或 Esc；底部只留一个主按钮，和迅雷一样不让人犹豫点哪个
-            Button("取消") { model.cancel() }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
+            if model.fromXButton {
+                Button("取消") { model.cancel() }.keyboardShortcut(.cancelAction).buttonStyle(IDMSecondaryButtonStyle())
+            } else {
+                Button("取消") { model.cancel() }.keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
+            }
             Button { model.download() } label: {
                 Text(model.downloadButtonTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 140, height: 40)

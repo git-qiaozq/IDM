@@ -90,6 +90,7 @@
 "暂停下载" = "Pause Download";
 "重试" = "Retry";
 "移除这条任务" = "Remove This Task";
+"%@ / 约 %@" = "%@ / about %@";
 "占用约 %@ / %@" = "About %@ / %@ on disk";
 "已取回 %@ / %@" = "Retrieved %@ / %@";
 "已选文件 %@ / %@" = "Selected files %@ / %@";
