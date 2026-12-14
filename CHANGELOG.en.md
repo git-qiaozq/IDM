@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.11 · 2026-12-14（开发版）
+
+- This build checks whether saved subtitle keys activate automatically after an update. Other features are unchanged.
+
 ## 0.23.10 · 2026-12-14（开发版）
 
 - IDM now reuses saved subtitle keys across app updates to reduce repeated Keychain prompts. macOS may still ask for permission the first time you use an existing key.
