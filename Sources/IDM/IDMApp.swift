@@ -21,7 +21,7 @@ struct IDMApp: App {
     }
 
     var body: some Scene {
-        // 单个 Window：关掉窗口下载照常进行（菜单栏还在），点 Dock 图标或菜单栏「打开」叫回来
+        // 关窗后下载照常进行，从菜单栏「打开 IDM」恢复主窗口。
         Window(L("IDM"), id: "main") {
             MainView(store: store)
                 .frame(minWidth: 960, minHeight: 620)
@@ -84,7 +84,13 @@ struct ClipboardToggle: View {
 
 struct BrowserMenuButton: View {
     @Environment(\.openWindow) private var openWindow
-    var body: some View { Button("浏览器扩展…") { openWindow(id: "browser"); NSApp.activate(ignoringOtherApps: true) } }
+    var body: some View {
+        Button("浏览器扩展…") {
+            DockVisibility.showInDock()
+            openWindow(id: "browser")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 }
 
 private struct AboutMenuButton: View {
@@ -98,6 +104,7 @@ private struct AboutMenuButton: View {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var store: DownloadStore?
 
+    @MainActor private lazy var dockVisibility = DockVisibility()
     private var keyMonitor: Any?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -116,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// 窗口里任何地方按 ⌘V 都能下载；焦点在输入框（搜索、新建下载）时照常粘贴文字
     func applicationDidFinishLaunching(_ notification: Notification) {
+        dockVisibility.start()
         LoginLaunch.migrate()
         if let credentials = SubtitleCredentialStore.live {
             Task { @MainActor in
@@ -176,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        dockVisibility.stop()
         MainActor.assumeIsolated { store?.shutdown() }
     }
 
@@ -223,7 +232,6 @@ struct MenuBarLabel: View {
 
 struct MenuBarContent: View {
     @ObservedObject var store: DownloadStore
-    @Environment(\.openWindow) private var openWindow
     var body: some View {
         let active = store.items.filter(\.isActive)
         if active.isEmpty { Text("没有进行中的下载") }
@@ -231,7 +239,7 @@ struct MenuBarContent: View {
             Text("\(i.title)　\(Int(i.progress * 100))%")
         }
         Divider()
-        Button("打开 IDM") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+        Button("打开 IDM") { store.showMainWindow() }
         Button(store.allPaused ? L("全部继续") : L("全部暂停")) { store.toggleAll() }.disabled(!store.canToggleAll)
         Divider()
         ClipboardToggle()

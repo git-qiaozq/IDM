@@ -1782,8 +1782,7 @@ final class DownloadStore: ObservableObject {
             return
         }
         section = .done
-        NSApp.activate(ignoringOtherApps: true)
-        for w in NSApp.windows where !(w is NSPanel) && w.canBecomeMain { w.makeKeyAndOrderFront(nil) }
+        showMainWindow()
     }
 
     func focus(_ id: String) {
@@ -1794,8 +1793,7 @@ final class DownloadStore: ObservableObject {
         flashID = nil
         flashID = id
         // 从浏览器复制的链接常常是「App 在后台」：把主窗口提到前面，否则跳了也看不见
-        NSApp.activate(ignoringOtherApps: true)
-        for w in NSApp.windows where !(w is NSPanel) && w.canBecomeMain { w.makeKeyAndOrderFront(nil) }
+        showMainWindow()
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_600_000_000)
             if self?.flashID == id { self?.flashID = nil }
@@ -2054,13 +2052,18 @@ final class DownloadStore: ObservableObject {
     /// 触发下载后把主窗口切到「下载中」并弹到最前，让用户立刻看到正在下载的画面
     func presentActiveWindow() {
         section = .active
-        NSApp.activate(ignoringOtherApps: true)
-        if let win = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" || ($0.level == .normal && $0.frame.width >= 900) }) {
+        showMainWindow()
+    }
+
+    func showMainWindow() {
+        DockVisibility.showInDock()
+        if let win = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" && ($0.isVisible || $0.isMiniaturized) }) {
             if win.isMiniaturized { win.deminiaturize(nil) }
             win.makeKeyAndOrderFront(nil)
         } else {
             openMainWindow?()
         }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// 所有入口都走这里：去掉已在列表里的，再弹新建任务确认框（关掉询问时直接下载）

@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.9 · 2026-12-14（开发版）
+
+- Closing the last window hides IDM from the Dock while downloads continue in the background. Open IDM from the menu bar to restore the window and Dock icon.
+
 ## 0.23.8 · 2026-12-14（开发版）
 
 - When AI subtitle translation is on, IDM automatically activates the selected service’s saved Keychain key at launch. Temporary keys still expire when you quit.
