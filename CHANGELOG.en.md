@@ -1,92 +1,17 @@
 # What's New
 
-## 0.23.18 · 2026-12-14（开发版）
+## 1.0.0 · 2026-12-15
 
-- Use Select in Completed or any Library category to choose tasks in list or grid view and delete them together. During a search, Select All applies only to matching tasks.
-- Before removal, IDM shows how many tasks you selected and how many are unfinished. You can choose whether to move local files to the Trash as well.
-
-## 0.23.17 · 2026-12-14（开发版）
-
-- On-demand videos, including those from custom sites, now show a percentage and total size when available. Estimated sizes are marked as approximate. Hover over the percentage to see the estimated time remaining.
-- Fixed overly optimistic completion times for concurrent downloads. IDM hides the overall estimate until it can calculate the time remaining for every active download.
-
-## 0.23.16 · 2026-12-14（开发版）
-
-- Fixed an issue that prevented IDM from identifying videos on some X post pages or reported them as unavailable.
-- If a post link fails to resolve an X video card, IDM tries the selected player's video address and explains how to retry if it can't identify the video.
-
-## 0.23.15 · 2026-12-14（开发版）
-
-- Click the IDM icon on an X video in your feed or on a post to choose quality, audio options and a save location before downloading.
-- Fixed an issue that prevented IDM from identifying the selected video on some X posts.
-- X video downloads now show progress and file size when available. Estimated sizes are marked “about”.
-
-## 0.23.14 · 2026-12-14（开发版）
-
-- Updated the download engine and bundled video extractor. The new extractor is available on first launch without a separate update.
-
-## 0.23.13 · 2026-12-14（开发版）
-
-- Agent Tools settings now let you copy the setup prompt directly or expand it for a preview. Supported tools are listed in columns.
-
-## 0.23.12 · 2026-12-14（开发版）
-
-- This build checks for repeated Keychain prompts during updates and startup. Other features are unchanged.
-
-## 0.23.11 · 2026-12-14（开发版）
-
-- This build checks whether saved subtitle keys activate automatically after an update. Other features are unchanged.
-
-## 0.23.10 · 2026-12-14（开发版）
-
-- IDM now reuses saved subtitle keys across app updates to reduce repeated Keychain prompts. macOS may still ask for permission the first time you use an existing key.
-
-## 0.23.9 · 2026-12-14（开发版）
-
-- Closing the last window hides IDM from the Dock while downloads continue in the background. Open IDM from the menu bar to restore the window and Dock icon.
-
-## 0.23.8 · 2026-12-14（开发版）
-
-- When AI subtitle translation is on, IDM automatically activates the selected service’s saved Keychain key at launch. Temporary keys still expire when you quit.
-
-## 0.23.7 · 2026-12-14（开发版）
-
-- Hover over or click the question marks in Subtitle settings to see how translation services, key authorization and connection tests work.
-
-## 0.23.6 · 2026-12-14（开发版）
-
-- Subtitle translation keys are used for the current session by default. You can also save them in Keychain on this Mac.
-- Bilingual subtitles have improved phrasing, layout, terminology and timing. You can keep the previous translation when translating again.
-- IDM can reuse Simplified Chinese subtitles after checking the release and timing of a movie or episode.
-- Local assistants can translate video subtitles, track progress and check your subtitle settings.
-
-## 0.23.5 · 2026-12-13（开发版）
-
-- IDM checks the status of downloads handed over by the browser to prevent duplicate tasks.
-- YouTube downloads identify individual videos more reliably and explain access restrictions without repeated retries.
-- Facebook downloads check the selected post to avoid saving a different video from the feed.
-- Right-click a failed task to save a redacted diagnostic report locally. IDM never uploads it automatically.
-- Get one notification when a batch finishes. Use the arrow keys to select tasks and hold Shift to extend or shrink the selection.
-
-## 0.23.4 · 2026-12-13（开发版）
-
-- IDM preserves your original task history and alerts you if it becomes unreadable or changes outside the app.
-- IDM saves resume information before switching download engines. If the new engine fails to start and exits, IDM restores the previous version.
-- IDM checks files and folders before removing tasks. The task history shows whether files reached the Trash.
-- Video download and media tools are verified before use. If an update fails, the previous version is kept.
-
-## 0.23.3 · 2026-12-13（开发版）
-
-- The video detection switch now shows its current state as soon as the extension popup opens, without sliding from off to on.
-
-## 0.23.2 · 2026-12-13（开发版）
-
-- Video detection in the full browser extension is off by default. The pause badge is gone. Turn detection on to see a green dot at the bottom right of the toolbar and popup icons.
-- The number of media items captured on the current tab now appears in the popup so the green dot stays visible.
-
-## 0.23.1 · 2026-12-13（开发版）
-
-- In cloud drive share downloads, hover over a long file name to see its full title.
+- Select multiple tasks or all matching search results in Completed and each Library category. Before removing tasks, choose whether to move their files to the Trash.
+- On-demand videos, including those from custom sites, show a percentage and total size when available. Estimates are marked as approximate. Hover over the percentage to see the time remaining.
+- Fixed overly optimistic completion times for concurrent downloads. Each batch now sends one notification when it finishes.
+- Choose quality, audio options and a destination before downloading from the IDM button in an X feed or post. Fixed downloads for some video cards.
+- Improved video selection on YouTube and Facebook and reduced duplicate tasks from the browser. Video detection in the full extension is off by default. A green dot indicates when it is on.
+- Improved bilingual subtitle segmentation, layout and timing. Keep earlier translations when translating again and look for matching Simplified Chinese subtitles for movies and shows.
+- Use a temporary translation key or save it in the Mac keychain. When AI subtitle translation is enabled, IDM activates the selected service’s saved key at launch.
+- Local AI assistants can translate subtitles, check task progress and review subtitle settings. Copy setup instructions directly from Agent Tools.
+- Closing the last window hides the Dock icon while downloads continue. Reopen IDM from the menu bar to restore the icon.
+- Updated the download engine and video extractor, improved task history protection and strengthened component checks. Right-click a failed task to export redacted diagnostics locally.
 
 ## 0.23.0 · 2026-12-13
 
