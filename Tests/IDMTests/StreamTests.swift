@@ -3,19 +3,16 @@ import XCTest
 @testable import IDM
 
 final class StreamTests: XCTestCase {
-    // 独立测试进程没有应用资源目录。用打包脚本固定的真实压缩包验证安装及重新加载，
+    // 独立测试进程没有应用资源目录。用组件清单固定的真实压缩包验证安装及重新加载，
     // 不依赖用户目录里未经核验的旧版本，也不改变正在运行的应用所用的组件。
     private func streamRunner() throws -> VideoSiteRunner {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let build = try String(contentsOf: root.appendingPathComponent("script/build_app.sh"), encoding: .utf8)
-        func setting(_ key: String) throws -> String {
-            let prefix = key + "=\""
-            let line = try XCTUnwrap(build.split(separator: "\n").first { $0.hasPrefix(prefix) && $0.hasSuffix("\"") })
-            return String(line.dropFirst(prefix.count).dropLast())
-        }
-        let tag = try setting("YTDLP_VERSION")
-        let sha = try setting("YTDLP_SHA256")
+        let data = try Data(contentsOf: root.appendingPathComponent("engine/components.lock.json"))
+        let lock = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let component = try XCTUnwrap(lock["yt-dlp"] as? [String: String])
+        let tag = try XCTUnwrap(component["version"])
+        let sha = try XCTUnwrap(component["zipSHA256"])
         let archive = root.appendingPathComponent("tmp/yt-dlp-" + tag + "/" + VerifiedYtDlp.filename)
         let size = try XCTUnwrap(MediaToolIntegrity.Stamp(archive)?.size, "请先构建应用以准备视频下载组件")
         let artifact = VerifiedYtDlp.Artifact(tag: tag, sha: sha, size: size)

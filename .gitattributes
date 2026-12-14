@@ -1,0 +1,2 @@
+# 统一补丁的上下文行必须保留开头的空格，包括空白行和制表符前的空格。
+engine/shandian-gopeed-v1.9.3.patch whitespace=-blank-at-eol,-space-before-tab
