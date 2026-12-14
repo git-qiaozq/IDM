@@ -615,10 +615,11 @@ async function launchApp(tabId) {
 }
 
 // tabId：传了就表示是用户主动点的，App 没开时自动打开它；浏览器自动接管的下载不传，App 没开就让浏览器自己下
-async function sendToApp(url, referrer, name, tabId, mediaType, size) {
+async function sendToApp(url, referrer, name, tabId, mediaType, size, xPlayback) {
   const headers = url.startsWith("http") ? await headersFor(url, referrer) : {};
   const cookies = url.startsWith("http") ? await loginCookies(url, referrer) : undefined;
   const body = { url, headers, cookies, name, mediaType };
+  if (mediaType === "xVideoButton" && xPlayback) body.xPlayback = xPlayback;
   if (Number.isSafeInteger(size) && size > 0) body.size = size;
   const post = () => fetch(APP, {
     method: "POST",
@@ -1006,12 +1007,15 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 // 悬浮按钮已经选定具体视频。只允许 X 顶层页面发送，不能再扫描整个标签页或取最近的网络记录。
-async function downloadXVideo(url, sender) {
+async function downloadXVideo(url, sender, playback) {
   if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || typeof url !== "string"
       || !/^https:\/\/x\.com\/[a-zA-Z0-9_]{1,15}\/status\/[1-9]\d{0,19}\/video\/[1-9]\d{0,2}$/.test(url)) return false;
   const source = new URL(sender.url);
   if (source.protocol !== "https:" || source.port || source.username || source.password
       || !/(^|\.)(x|twitter)\.com$/i.test(source.hostname) || source.origin !== new URL(sender.tab.url).origin) return false;
+  if (typeof playback === "string" && playback.length <= 8192 && playback.startsWith("https://video.twimg.com/")) {
+    return sendToApp(url, url, undefined, sender.tab.id, "xVideoButton", undefined, playback);
+  }
   return sendToApp(url, url, undefined, sender.tab.id, "xVideoButton");
 }
 
@@ -1062,7 +1066,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg.type === "downloadXVideo") {
-    downloadXVideo(msg.url, _sender).then(ok => reply({ ok }), () => reply({ ok: false }));
+    downloadXVideo(msg.url, _sender, msg.playback).then(ok => reply({ ok }), () => reply({ ok: false }));
     return true;
   }
   if (msg.type === "scanFacebookVideo") {

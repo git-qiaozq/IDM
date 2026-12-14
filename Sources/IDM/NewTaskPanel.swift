@@ -111,6 +111,7 @@ final class NewTaskModel: ObservableObject {
     let kind: LinkKind?
     let forceVideo: Bool
     let fromXButton: Bool
+    let xPlayback: XVideoTarget.Playback?
     weak var store: DownloadStore?
     var cancel: () -> Void = {}
     var close: () -> Void = {}
@@ -132,7 +133,8 @@ final class NewTaskModel: ObservableObject {
     private let nameFromBrowser: String?
     private let defaultDir: URL
 
-    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil, fromXButton: Bool = false) {
+    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil, fromXButton: Bool = false, xPlayback: XVideoTarget.Playback? = nil) {
+        self.xPlayback = xPlayback
         self.fromXButton = fromXButton
         self.links = links
         self.headers = headers
@@ -286,7 +288,7 @@ final class NewTaskModel: ObservableObject {
         let batch = links.count > 1 ? UUID() : nil
         for l in links {
             store.start(link: l, headers: headers, name: single ? rename : nil, dir: dir, forceVideo: forceVideo,
-                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig, batch: batch)
+                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig, batch: batch, xPlayback: xPlayback)
         }
         close()
     }

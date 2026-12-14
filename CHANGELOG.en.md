@@ -1,5 +1,10 @@
 # What's New
 
+## 0.23.16 · 2026-12-14（开发版）
+
+- Fixed an issue that prevented IDM from identifying videos on some X post pages or reported them as unavailable.
+- If a post link fails to resolve an X video card, IDM tries the selected player's video address and explains how to retry if it can't identify the video.
+
 ## 0.23.15 · 2026-12-14（开发版）
 
 - Click the IDM icon on an X video in your feed or on a post to choose quality, audio options and a save location before downloading.

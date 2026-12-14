@@ -1836,7 +1836,7 @@ final class DownloadStore: ObservableObject {
     }
 
     /// X 悬浮按钮始终先确认，不受普通链接的免确认偏好影响。
-    func requestXButtonVideo(_ link: String, headers: [String: String],
+    func requestXButtonVideo(_ link: String, headers: [String: String], playback: XVideoTarget.Playback? = nil,
                              present: @MainActor (NewTaskModel) -> Void = { NewTaskPanels.shared.present($0) }) {
         seenClipboard.insert(link)
         if let existing = items.first(where: { $0.linkKey == Self.linkKey(link) }),
@@ -1844,7 +1844,7 @@ final class DownloadStore: ObservableObject {
             reveal(existing: existing, retryLink: link, headers: headers)
             return
         }
-        present(NewTaskModel(links: [link], headers: headers, name: nil, store: self, fromXButton: true))
+        present(NewTaskModel(links: [link], headers: headers, name: nil, store: self, fromXButton: true, xPlayback: playback))
     }
 
     /// idm://add 带 confirm=0：不弹确认框，按默认规则直接下
@@ -2197,7 +2197,7 @@ final class DownloadStore: ObservableObject {
     /// carry 用于从迅雷收回：任务解析、校验期间先把迅雷已经下好的量显示出来，别让用户以为从头再来；
     /// title 同样用于收回——本地种子文件名是 `.magent_<hash>.torrent`，不能拿它当标题；
     /// originLink 也用于收回：建任务用本地种子，但原始磁力要留着给右键菜单用
-    func start(link: String, headers: [String: String] = [:], name: String? = nil, dir chosen: URL? = nil, forceVideo: Bool = false, selectFiles chosenFiles: [Int]? = nil, carry: (downloaded: Int64, total: Int64)? = nil, title givenTitle: String? = nil, originLink: String? = nil, verifyExisting: Bool = false, replacingThunderID: String? = nil, showWindow: Bool = true, videoOptions: VideoOptions? = nil, subtitleConfig: SubtitlePolishConfig = .current, forceNew: Bool = false, mcpVideoID: UUID? = nil, batch: UUID? = nil) {
+    func start(link: String, headers: [String: String] = [:], name: String? = nil, dir chosen: URL? = nil, forceVideo: Bool = false, selectFiles chosenFiles: [Int]? = nil, carry: (downloaded: Int64, total: Int64)? = nil, title givenTitle: String? = nil, originLink: String? = nil, verifyExisting: Bool = false, replacingThunderID: String? = nil, showWindow: Bool = true, videoOptions: VideoOptions? = nil, subtitleConfig: SubtitlePolishConfig = .current, forceNew: Bool = false, mcpVideoID: UUID? = nil, batch: UUID? = nil, xPlayback: XVideoTarget.Playback? = nil) {
         if LinkKind.isWeChatChannelShare(link) { requestWeChatDownload(link); return }
         if LinkKind.isFacebookFeed(link) {
             notice = L("请打开这条 Facebook 视频的详情页，或复制该视频的分享链接")
@@ -2265,7 +2265,7 @@ final class DownloadStore: ObservableObject {
                 ? String(localized: "已开始录制：\(L(VideoSiteRunner.siteName(link))) 直播")
                 : String(localized: "已添加：\(L(VideoSiteRunner.siteName(link))) 视频")
             if showWindow { presentActiveWindow() }
-            runVideo(job, headers: headers, subtitleConfig: subtitleConfig)
+            runVideo(job, headers: headers, subtitleConfig: subtitleConfig, xPlayback: xPlayback)
             return
         }
 
@@ -3771,9 +3771,9 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    private func runVideo(_ job: VideoJob, headers: [String: String] = [:], subtitleConfig: SubtitlePolishConfig = .current) {
+    private func runVideo(_ job: VideoJob, headers: [String: String] = [:], subtitleConfig: SubtitlePolishConfig = .current, xPlayback: XVideoTarget.Playback? = nil) {
         let dir = job.outputDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Folders.videos
-        videoRunner.start(job, into: dir, headers: headers, subtitleConfig: subtitleConfig) { [weak self] updated in
+        videoRunner.start(job, into: dir, headers: headers, subtitleConfig: subtitleConfig, xPlayback: xPlayback) { [weak self] updated in
             Task { @MainActor in self?.updateVideo(updated) }
         }
     }
@@ -4060,7 +4060,9 @@ final class DownloadStore: ObservableObject {
         case .done: .done
         case .failed:
             // 历史版本把多个原因合成了“换代理”，只修正显示，不推测真实原因或改写旧记录。
-            if j.site == "YouTube", let error = j.error, VideoRestriction.match(error) == .verification {
+            if let target = XVideoTarget(j.url), target.missingIndex(j.error) {
+                .failed(JobState.xPlaybackHint)
+            } else if j.site == "YouTube", let error = j.error, VideoRestriction.match(error) == .verification {
                 .failed(VideoRestriction.verification.message)
             } else {
                 .failed(JobState.needsPageReload(j.error) ? JobState.readableError(j.error) : (j.error ?? L("下载失败")))

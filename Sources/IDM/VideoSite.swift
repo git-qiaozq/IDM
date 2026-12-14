@@ -789,7 +789,7 @@ final class VideoSiteRunner: @unchecked Sendable {
     }
 
     /// 启动下载；进度、标题、封面、成品路径通过 update 回调（在后台线程）
-    func start(_ job: VideoJob, into dir: URL, headers: [String: String] = [:], subtitleConfig: SubtitlePolishConfig = .current, update: @escaping @Sendable (VideoJob) -> Void) {
+    func start(_ job: VideoJob, into dir: URL, headers: [String: String] = [:], subtitleConfig: SubtitlePolishConfig = .current, xPlayback: XVideoTarget.Playback? = nil, update: @escaping @Sendable (VideoJob) -> Void) {
         let started = lock.withLock {
             guard transfers[job.id] == nil, postTasks[job.id] == nil else { return false }
             transfers[job.id] = Transfer()
@@ -798,11 +798,11 @@ final class VideoSiteRunner: @unchecked Sendable {
         guard started else { return }
         DispatchQueue.global(qos: .utility).async {
             defer { self.lock.withLock { self.transfers[job.id] = nil } }
-            self.download(job, into: dir, headers: headers, subtitleConfig: (job.options ?? VideoOptions()).runConfig(subtitleConfig), update: update)
+            self.download(job, into: dir, headers: headers, subtitleConfig: (job.options ?? VideoOptions()).runConfig(subtitleConfig), xPlayback: xPlayback, update: update)
         }
     }
 
-    private func download(_ job: VideoJob, into dir: URL, headers: [String: String], subtitleConfig: SubtitlePolishConfig, update: @escaping @Sendable (VideoJob) -> Void) {
+    private func download(_ job: VideoJob, into dir: URL, headers: [String: String], subtitleConfig: SubtitlePolishConfig, xPlayback: XVideoTarget.Playback?, update: @escaping @Sendable (VideoJob) -> Void) {
         var first = job
         first.filePath = nil
         first.subtitleNotice = nil
@@ -832,8 +832,9 @@ final class VideoSiteRunner: @unchecked Sendable {
             }
             update(result)
         }
-        let customPage = !youtube && customPageMatch(job.url)
-        let retry = youtube ? RetryPolicy.youtube : (customPage ? .refreshPage : .none)
+        let xTarget = XVideoTarget(job.url)
+        let customPage = !youtube && xTarget == nil && customPageMatch(job.url)
+        let retry: RetryPolicy = youtube ? .youtube : xTarget != nil ? .xCard : customPage ? .refreshPage : .none
 
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -844,6 +845,11 @@ final class VideoSiteRunner: @unchecked Sendable {
                 let completed = try downloadAttempt(bin, job: job, into: dir, options: options, common: common + proxy,
                                                     state: state, subtitleConfig: subtitleConfig, retry: attempt == 0 ? retry : .none, update: deliver)
                 if completed { return }
+                if let xTarget {
+                    try downloadXCard(bin, target: xTarget, playback: xPlayback, job: job, into: dir, options: options,
+                                      common: common + proxy, state: state, subtitleConfig: subtitleConfig, update: deliver)
+                    return
+                }
                 state.beginRetry()
             }
         } catch is CancellationError {
@@ -853,7 +859,44 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
     }
 
-    enum RetryPolicy { case none, youtube, refreshPage }
+    enum RetryPolicy { case none, youtube, refreshPage, xCard }
+
+    private func downloadXCard(_ bin: String, target: XVideoTarget, playback: XVideoTarget.Playback?,
+                               job: VideoJob, into dir: URL, options: VideoOptions, common: [String],
+                               state: JobState, subtitleConfig: SubtitlePolishConfig,
+                               update: @escaping @Sendable (VideoJob) -> Void) throws {
+        let ffmpeg = ffmpegPath()
+        let format = options.withoutSubtitles.arguments(for: job.url, hasFFmpeg: ffmpeg != nil)
+        let template = options.outputTemplate(for: job.url)
+        var args: [String]
+        var metadata: URL?
+        defer { if let metadata { try? FileManager.default.removeItem(at: metadata) } }
+        if let playback {
+            // 不把原帖的 Cookie 或自定义请求头转给媒体服务器。
+            args = Self.requestArguments(for: playback.url, headers: [:], cookies: nil, freshPage: true, ffmpeg: ffmpeg)
+            args += LocalProxy.ytdlpArguments(for: playback.url) + ["--referer", "https://x.com/"] + format
+            let stem = "X-\(target.id)-\(target.index)"
+            // 同时替换元数据标题，否则任务完成后智能命名会将文件改回通用的 main.mp4。
+            args += ["--replace-in-metadata", "title", "^.+$", stem, "-P", dir.path, "-o", template, "--", playback.url]
+        } else {
+            // 只有第一个媒体可尝试单视频卡片。只读解析，避免把落地页或整组视频交给下载器。
+            guard target.index == "1" else { update(state.fail(JobState.xPlaybackHint)); return }
+            let probe = common + ["--ignore-config", "--ies", "^twitter$", "--flat-playlist",
+                                  "--simulate", "--dump-single-json", "--socket-timeout", "8"] + format + ["--", target.post]
+            let result = try run(bin, probe, id: job.id, state: JobState(job), output: nil)
+            guard result.code == 0, target.acceptsCard(result.data) else {
+                update(state.fail(JobState.xPlaybackHint))
+                return
+            }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("idm-x-\(UUID().uuidString).json")
+            metadata = file
+            try PrivateFile.write(result.data, to: file)
+            args = common + ["--ignore-config"] + format + ["-P", dir.path, "-o", template, "--load-info-json", file.path]
+        }
+        state.beginRetry()
+        _ = try downloadMedia(bin, args, id: job.id, rootDir: dir, state: state, subtitleConfig: subtitleConfig,
+                              wantsYouTubeSubtitles: false, hasTrack: false, retry: .none, update: update)
+    }
 
     private static func requestArguments(for url: String, headers: [String: String], cookies: URL?, freshPage: Bool = false, js: String? = nil, ffmpeg: String? = MediaRuntime.ffmpegPath) -> [String] {
         var args = ["--no-playlist", "--newline", "--no-colors", "--encoding", "utf-8"]
@@ -1725,10 +1768,17 @@ final class JobState: @unchecked Sendable {
             (message.contains("reload page") || message.contains("reload the page"))
     }
 
+    static var xPlaybackHint: String { L("无法从 X 帖子获取视频，请在浏览器播放几秒后再点视频上的 IDM 图标。") }
+
     func shouldRetry(_ policy: VideoSiteRunner.RetryPolicy) -> Bool {
         switch policy {
         case .none: return false
         case .youtube: return shouldRetryYouTube
+        case .xCard:
+            return lock.withLock {
+                restriction == nil && job.filePath == nil && plannedFilePath == nil && job.downloaded == 0
+                    && XVideoTarget(job.url)?.missingIndex(lastError) == true
+            }
         case .refreshPage:
             return lock.withLock {
                 job.filePath == nil && plannedFilePath == nil && job.downloaded == 0 && Self.needsPageReload(lastError)

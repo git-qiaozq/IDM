@@ -856,6 +856,7 @@
 "视频号解析超时，可继续下载重试。" = "The WeChat Channels request timed out. Continue the download to retry.";
 "正在连接 IDM 完整版扩展。如果页面没有变化，请确认扩展已启用或重新加载扩展。" = "Connecting to the full IDM extension. If this page does not change, make sure the extension is enabled or reload it.";
 "视频下载失败，请重试" = "Video download failed. Please try again.";
+"无法从 X 帖子获取视频，请在浏览器播放几秒后再点视频上的 IDM 图标。" = "IDM couldn’t get the video from X. Play it in your browser for a few seconds, then click the IDM icon on the video again.";
 "这条帖子没有可下载的视频" = "No downloadable video found in this post";
 
 /* 0.22.67 UI & Cloud Drive Polish */

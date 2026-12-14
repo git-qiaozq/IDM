@@ -36,7 +36,7 @@ final class Gateway: @unchecked Sendable {
     /// 仅完整版扩展可以为选中的 X 视频打开确认窗。
     static func allowsXVideoButton(origin: String?, path: String, url: String) -> Bool {
         origin == extensionOrigin && path == "/extension/add"
-            && url.wholeMatch(of: #/https://x\.com/[A-Za-z0-9_]{1,15}/status/[1-9][0-9]{0,19}/video/[1-9][0-9]{0,2}/#) != nil
+            && XVideoTarget(url) != nil
     }
     // Only automatic browser handoffs carry this receipt. Keeping it on the
     // main actor makes retries atomic with dispatch to the download store.
@@ -396,7 +396,7 @@ final class Gateway: @unchecked Sendable {
             }
             let accepted = await MainActor.run {
                 guard let store else { return false }
-                store.requestXButtonVideo(url, headers: headers)
+                store.requestXButtonVideo(url, headers: headers, playback: (obj["xPlayback"] as? String).flatMap(XVideoTarget.Playback.init))
                 return true
             }
             return (accepted ? 200 : 503, json(["ok": accepted]))

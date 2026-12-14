@@ -142,7 +142,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
       const m = u.pathname.match(/^\/([a-z0-9_]{1,15}|i\/web)\/status(?:es)?\/([1-9]\d{0,19})(?:\/(video|photo)\/([1-9]\d{0,2}))?\/?$/i);
       if (!m) return null;
       const handle = m[1] === "i/web" ? "i" : m[1];
-      return { url: "https://x.com/" + handle + "/status/" + m[2], id: m[2], kind: m[3], index: Number(m[4]) };
+      return { url: "https://x.com/" + handle + "/status/" + m[2], handle: handle.toLowerCase(), id: m[2], kind: m[3]?.toLowerCase(), index: Number(m[4]) };
     }
     function postOf(node) {
       for (let el = node; el; el = el.parentElement) {
@@ -158,37 +158,59 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     if (direct?.kind === "video") return direct.url + "/video/" + direct.index;
     const opened = parse(location.href);
     const dialog = v.closest('[role="dialog"]');
-    const post = postOf(v);
-    if (!post) {
-      // 沉浸式播放器可能脱离原帖。只接受明确的视频地址和唯一的播放器。
+    const owner = postOf(v);
+    // 详情页外链卡片的播放器可能是 article 的同级节点，先限定在当前单元或主栏。
+    const column = opened && (v.closest('[data-testid="primaryColumn"], main, [role="main"]') || document.body);
+    // 媒体轮播本身也可能是 listitem，不能用它截断所属文章，丢掉前面的图片序号。
+    const cellSelector = '[data-testid="cellInnerDiv"], [role="listitem"]';
+    const cell = !owner && opened ? v.closest(cellSelector) : null;
+    const post = owner || cell || dialog || column;
+    if (!post || (!owner && dialog && opened?.kind === "video")) {
       const players = (dialog || document).querySelectorAll("video");
-      if (opened?.kind === "video" && players.length === 1 && players[0] === v) {
-        return opened.url + "/video/" + opened.index;
-      }
-      return null;
+      return opened?.kind === "video" && players.length === 1 && players[0] === v
+        ? opened.url + "/video/" + opened.index : null;
     }
-    const belongs = el => postOf(el) === post && !el.closest('[data-testid="tweetText"], [id$="-text"]');
+    const belongs = el => postOf(el) === owner && (owner !== null || el.closest(cellSelector) === cell);
+    const isMetadata = el => belongs(el) && !el.closest('[data-testid="tweetText"], [id$="-text"]');
     const links = post.querySelectorAll('a[href] time, a[href][id$="-time"], :scope > a[href][aria-hidden="true"]');
-    const statuses = [...links].filter(belongs).map(el => parse(el.closest("a[href]")?.href)).filter(Boolean);
+    const statuses = [...links].filter(isMetadata).map(el => parse(el.closest("a[href]")?.href)).filter(Boolean);
     let status = statuses[0];
     if (statuses.some(s => s.id !== status.id)) return null;
 
     if (!status) {
-      if (post.closest?.('[data-testid="sidebarColumn"]')) return null;
+      if (v.closest('[data-testid="sidebarColumn"], [data-testid="placementTracking"], aside, [role="complementary"]')) return null;
       if (!opened || opened.kind === "photo" || postOf(post.parentElement) ||
           post.matches('[data-testid="quoteTweet"], div[role="link"]')) return null;
       // 详情页主帖常用不带链接的时间；浏览量和媒体链接也能验证帖子编号。
       const evidence = [...post.querySelectorAll('a[href*="/analytics"], a[href*="/photo/"], a[href*="/video/"]')]
-        .filter(el => el.href && belongs(el))
+        .filter(el => el.href && isMetadata(el))
         .map(el => parse(el.href.replace(/\/analytics\/?(?:[?#].*)?$/, ""))).filter(Boolean);
       if (evidence.some(link => link.id !== opened.id)) return null;
-      const standaloneTime = [...post.querySelectorAll("time")].some(el => belongs(el) && !el.closest("a[href]"));
+      const standaloneTime = [...post.querySelectorAll('time, [id$="-time"]')]
+        .some(el => isMetadata(el) && !el.closest("a[href]"));
       const openedPlayer = opened.kind === "video" && dialog && dialog.querySelectorAll("video").length === 1;
       if (!evidence.length && !standaloneTime && !openedPlayer) {
-        const column = post.closest?.('[data-testid="primaryColumn"]') || document;
-        const articles = [...column.querySelectorAll('article, [role="article"], [data-testid="tweet"]')];
-        const roots = new Set(articles.map(postOf).filter(Boolean));
-        if (roots.size !== 1 || !roots.has(post)) return null;
+        // 有些详情页只显示作者和纯文本日期。只看作者区，不采用正文提及、外链或引用的作者。
+        const authorLinks = post.querySelectorAll('[data-testid="User-Name"] a[href], a[href][aria-label^="@"]');
+        const handles = [...authorLinks].filter(el => el.href && isMetadata(el)).flatMap(el => {
+          try {
+            const url = new URL(el.href, location.href);
+            const handle = url.pathname.match(/^\/([a-z0-9_]{1,15})\/?$/i);
+            return url.origin === location.origin && handle ? [handle[1].toLowerCase()] : [];
+          } catch { return []; }
+        });
+        const author = opened.handle;
+        if (handles.length && author !== "i") {
+          if (handles.some(handle => handle !== author)) return null;
+        } else if (!owner) {
+          // 只剩主栏时不能把回复、广告或其他播放器当成主帖。
+          const players = [...(dialog || column || post).querySelectorAll("video")].filter(el => !postOf(el));
+          if (players.length !== 1 || players[0] !== v) return null;
+        } else {
+          const articles = [...(column || document).querySelectorAll('article, [role="article"], [data-testid="tweet"]')];
+          const roots = new Set(articles.map(postOf).filter(Boolean));
+          if (roots.size !== 1 || !roots.has(owner)) return null;
+        }
       }
       status = opened;
     }
@@ -198,7 +220,8 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     const mediaSelector = 'video, [data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="tweetPhoto"], '
       + '[id$="-attachments"] [role="group"][data-press-control][aria-label], a[href*="/photo/"] img';
     for (const el of post.querySelectorAll(mediaSelector)) {
-      if (!belongs(el) || slots.some(slot => slot.contains(el))) continue;
+      // 外链卡片本身可以嵌在正文里。只排除无关的正文图片，不排除所选视频。
+      if (!belongs(el) || (!el.contains(v) && !isMetadata(el)) || slots.some(slot => slot.contains(el))) continue;
       slots.push(el);
     }
     const index = slots.findIndex(el => el.contains(v));
@@ -211,6 +234,82 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
       return status.url + "/video/" + opened.index;
     }
     return status.url + "/video/" + (index + 1);
+  }
+
+  // 有些外链卡片不是帖子里的第 N 个媒体。只传当前播放器的完整视频或同编号主清单。
+  function trustedXURL(raw, host) {
+    if (!raw || raw.length > 8192) return null;
+    try {
+      const u = new URL(raw);
+      return u.origin === "https://" + host && !u.username && !u.password && !u.hash ? u : null;
+    } catch { return null; }
+  }
+  function xSource(raw) {
+    const u = trustedXURL(raw, "video.twimg.com");
+    if (!u || /[?&](?:range|start|end)=/i.test(u.search)) return null;
+    const m = u.pathname.match(/^\/(ext_tw_video|amplify_video)\/(\d{1,24})\/(?:pu\/)?(?:pl\/[\w.-]+\.m3u8|vid\/(?:avc1\/)?\d+x\d+\/[\w.-]+\.mp4)$/);
+    return m && { id: m[1] + "/" + m[2], url: u.href };
+  }
+  // 信息流滚动后，浏览器资源列表可能已满。只在本页内存中保留最近 64 条有媒体编号的主清单。
+  const xMasters = new Map();
+  function rememberMasters(entries) {
+    for (const { name } of entries) {
+      if (!name.startsWith("https://video.twimg.com/") || !name.split("?")[0].endsWith(".m3u8")) continue;
+      const media = xSource(name);
+      if (!media) continue;
+      xMasters.delete(media.id);
+      xMasters.set(media.id, media.url);
+      if (xMasters.size > 64) xMasters.delete(xMasters.keys().next().value);
+    }
+  }
+  if (isX && typeof PerformanceObserver === "function") {
+    const observer = new PerformanceObserver(list => rememberMasters(list.getEntries()));
+    observer.observe({ type: "resource", buffered: true });
+    signal.addEventListener("abort", () => { observer.disconnect(); xMasters.clear(); });
+  }
+
+  function xPlaybackSource(player) {
+    const direct = xSource(player.currentSrc || player.src);
+    const ids = new Set();
+    function thumbnail(raw) {
+      const u = trustedXURL(raw, "pbs.twimg.com");
+      const m = u?.pathname.match(/^\/(ext_tw_video|amplify_video)_thumb\/(\d{1,24})\//);
+      if (m) ids.add(m[1] + "/" + m[2]);
+    }
+    thumbnail(player.poster);
+    // 封面有时与播放器同级，逐层查找到当前卡片为止。
+    for (const testID of ["videoPlayer", "videoComponent", "card.wrapper"]) {
+      if (ids.size) break;
+      const box = player.closest('[data-testid="' + testID + '"]');
+      if (!box || box.querySelectorAll("video").length !== 1) continue;
+      for (const img of box.querySelectorAll("img[src]")) thumbnail(img.currentSrc || img.src);
+      for (const el of box.querySelectorAll('[style*="background-image"]')) {
+        thumbnail(el.style.backgroundImage.match(/^url\(["']?([^"')]+)["']?\)$/)?.[1]);
+      }
+    }
+    if (direct) return !ids.size || (ids.size === 1 && ids.has(direct.id)) ? direct.url : null;
+    if (ids.size !== 1) return null;
+    const [id] = ids;
+    if (!xMasters.has(id)) rememberMasters(globalThis.performance?.getEntriesByType?.("resource") || []);
+    return xMasters.get(id) || null;
+  }
+
+  function rememberXVideo(player) {
+    xTarget = { url: xVideoURL(player), path: location.pathname, poster: player.poster, src: player.currentSrc || player.src };
+  }
+
+  function selectedXVideo(player) {
+    if (!xTarget || !player?.isConnected) return null;
+    const url = xVideoURL(player);
+    if (!url) return null;
+    if (xTarget.poster && player.poster && xTarget.poster.split("?")[0] !== player.poster.split("?")[0]) return null;
+    if (xTarget.url) {
+      // 站内切换时，用户名和 /i/status/ 两种地址可以指向同一个帖子。
+      return url.split("/status/")[1] === xTarget.url.split("/status/")[1] ? url : null;
+    }
+    // 首次悬停时 DOM 尚未完整，点击时只允许同一详情页、同一播放器补齐证据。
+    if (xTarget.path !== location.pathname || !/\/status(?:es)?\/\d+/.test(location.pathname)) return null;
+    return xTarget.src && xTarget.src === (player.currentSrc || player.src) ? url : null;
   }
 
   function largeVideoAt(x, y) {
@@ -284,7 +383,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     if (!current) { hide(true); return; }
     clearTimeout(hideTimer);
     video = current;
-    if (isX) xTarget = xVideoURL(current);
+    if (isX) rememberXVideo(current);
     place();
   }
 
@@ -307,7 +406,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     const found = largeVideoAt(e.clientX, e.clientY);
     if (found) {
       clearTimeout(hideTimer);
-      if (isX && (found !== video || !xTarget)) xTarget = xVideoURL(found);
+      if (isX && (found !== video || !xTarget?.url || xTarget.path !== location.pathname)) rememberXVideo(found);
       video = found;
       place();
     } else if (video) hide(false);
@@ -335,14 +434,15 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         }
       } else if (isX && !location.pathname.startsWith("/i/broadcasts/")) {
         // 点击时再核对一次，避免滚动后复用的播放器已经换帖。失败时绝不退回整页抓取。
-        const url = xVideoURL(video);
-        if (!url || url !== xTarget) {
+        const url = selectedXVideo(video);
+        if (!url) {
           xError = /\/status(?:es)?\/\d+/.test(location.pathname)
             ? (zh ? "无法确认视频，请刷新页面或复制视频链接到 IDM" : "Refresh the page or paste the video link into IDM.")
             : (zh ? "无法确定这条视频，请打开原帖重试" : "Couldn’t identify this video. Try opening the original post.");
           xTarget = null;
         } else {
-          ok = (await chrome.runtime.sendMessage({ type: "downloadXVideo", url }))?.ok === true;
+          const playback = xPlaybackSource(video);
+          ok = (await chrome.runtime.sendMessage({ type: "downloadXVideo", url, playback }))?.ok === true;
         }
       } else if (card) {
         ok = (await chrome.runtime.sendMessage({

@@ -9,8 +9,8 @@ const feed = 'https://x.com/home';
 const post = 'https://x.com/example/status/2128537845342130452';
 
 // 运行前台按钮和后台消息处理，最后一步拦住发往本机的请求。
-function setup(page = feed) {
-  let listener, move;
+function setup(page = feed, resources = []) {
+  let listener, move, observe;
   const requests = [], messages = [];
   const sender = { url: page, tab: { id: 12, url: page }, frameId: 0 };
   const send = msg => new Promise(resolve => listener(msg, sender, resolve));
@@ -59,9 +59,15 @@ function setup(page = feed) {
   };
   vm.runInNewContext(source('video-button') + '\ninstallIDMVideoButton()', {
     chrome: { runtime: { ...chrome.runtime, onMessage: undefined } }, URL, location, document, AbortController,
+    PerformanceObserver: class {
+      constructor(fn) { observe = name => fn({getEntries: () => [{name}]}); }
+      observe() {}
+      disconnect() {}
+    },
+    performance: { getEntriesByType: () => resources.map(name => ({ name })) },
     innerWidth: 1200, innerHeight: 800, addEventListener() {}, clearTimeout, setTimeout() {}
   });
-  return { document, location, article, child, time, slot, video, button, requests, messages, sender, send,
+  return { observe, document, location, article, child, time, slot, video, button, requests, messages, sender, send,
     hover: () => move({ clientX: 90, clientY: 110, composedPath: () => [video] }),
     click: (isTrusted = true) => button.click({ isTrusted, preventDefault() {}, stopPropagation() {} })
   };
@@ -233,4 +239,107 @@ test('详情弹层覆盖信息流时选弹层视频，不取下层播放器', as
   h.hover();
   await h.click();
   assert.equal(h.requests[0]?.[0], post + '/video/2');
+});
+
+test('外链卡片位于详情主栏但没有 article，仍按当前帖定位，不提交外链', async () => {
+  const h = setup(post + '?s=46');
+  const main = h.child(null);
+  main.querySelectorAll = s => s === 'video' ? [h.video] : s.startsWith('video,') ? [h.slot,h.video] : [];
+  h.slot.parentElement = main;
+  h.video.closest = s => s === 'a[href]' ? h.child(main, 'https://example.org/out')
+    : s.includes('primaryColumn') ? main : null;
+  h.hover();
+  await h.click();
+  assert.deepEqual(h.requests.map(r => r[0]), [post + '/video/1']);
+});
+
+test('外链卡片内的播放器可归属主帖，正文里的其他帖子链接不能作证', async () => {
+  const h = setup(post);
+  h.article.times = [];
+  h.document.querySelectorAll = s => s === 'video' ? [h.video] : [h.article];
+  h.video.closest = s => s.includes('tweetText') ? h.slot : null;
+  h.article.slots = [h.video];
+  h.hover();
+  await h.click();
+  assert.equal(h.requests[0]?.[0], post + '/video/1');
+});
+
+test('详情页使用普通文字时间和作者链接，回复同时存在也能选到主帖', async () => {
+  for (const sameAuthor of [true, false]) {
+    const h = setup(post);
+    const author = h.child(h.article, sameAuthor ? '/example' : '/other');
+    const query = h.article.querySelectorAll.bind(h.article);
+    h.article.times = [];
+    h.article.querySelectorAll = s => s.includes('User-Name') ? [author] : query(s);
+    h.document.querySelectorAll = s => s === 'video' ? [h.video] : [h.article,{matches:()=>true}];
+    h.hover();
+    await h.click();
+    assert.deepEqual(h.requests.map(r => r[0]), sameAuthor ? [post + '/video/1'] : []);
+  }
+});
+
+test('悬停后才补齐帖子证据时重新核对，复用播放器换源时拒绝交接', async () => {
+  for (const changed of [true, false]) {
+    const h = setup(post);
+    h.article.times = [];
+    h.hover();
+    h.article.times.push(h.time);
+    if (changed) h.video.src = 'blob:https://x.com/other';
+    await h.click();
+    assert.deepEqual(h.requests.map(r => r[0]), changed ? [] : [post + '/video/1']);
+  }
+});
+
+test('只交接封面编号一致的 X 主清单，忽略最近播放的邻帖和分片', async () => {
+  const url = 'https://video.twimg.com/amplify_video/123/pl/selected.m3u8?tag=14';
+  const h = setup(post, [url, url.replace('/123/', '/124/'), url.replace('/pl/', '/pl/avc1/720x1280/'),
+    url.replace('amplify_video','ext_tw_video'), url.replace('selected.m3u8','seg.m4s')]);
+  h.video.poster = 'https://pbs.twimg.com/amplify_video_thumb/123/img/cover.jpg?name=small';
+  h.hover();
+  await h.click();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0][0], post + '/video/1');
+  assert.equal(h.requests[0][6], url);
+});
+
+test('X 卡片不猜测 blob 对应资源，不提交分段、外链或冒充媒体域名的地址', async () => {
+  const mp4 = 'https://video.twimg.com/ext_tw_video/345/vid/avc1/720x1280/file.mp4?tag=1';
+  for (const input of [mp4, 'blob:https://x.com/id', 'https://example.org/link',
+      mp4.replace('twimg.com','twimg.com.example.org'), mp4 + '&range=1', mp4.replace('.mp4','.m4s')]) {
+    const h = setup(post, ['https://video.twimg.com/amplify_video/123/pl/master.m3u8']);
+    h.video.currentSrc = input;
+    h.hover();
+    await h.click();
+    assert.equal(h.requests[0][6], input === mp4 ? mp4 : undefined);
+  }
+});
+
+test('滚动后资源列表已满仍可匹配播放器，复用时封面变更则停止交接', async () => {
+  const master = 'https://video.twimg.com/ext_tw_video/345/pu/pl/main.m3u8?tag=1';
+  for (const changed of [false, true]) {
+    const h = setup(post);
+    h.observe(master);
+    h.observe(master.replace('345', '678'));
+    h.video.poster = 'https://pbs.twimg.com/ext_tw_video_thumb/345/pu/img/demo.jpg';
+    h.hover();
+    if (changed) h.video.poster = h.video.poster.replace('345', '678');
+    await h.click();
+    assert.deepEqual(h.requests.map(r => r[6]), changed ? [] : [master]);
+  }
+});
+
+test('外层卡片封面须唯一，播放器直接地址与封面矛盾时不交接备用地址', async () => {
+  const master = 'https://video.twimg.com/amplify_video/345/pl/main.m3u8';
+  for (const kind of ['one', 'multiple', 'conflict']) {
+    const h = setup(post, [master]);
+    const img = {src: 'https://pbs.twimg.com/amplify_video_thumb/345/img/demo.jpg'};
+    const card = { querySelectorAll: s => s === 'video' ? [h.video] : s === 'img[src]'
+      ? (kind === 'multiple' ? [img, {src: img.src.replace('345', '678')}] : [img]) : [] };
+    h.video.closest = selector => selector.includes('card.wrapper') ? card : null;
+    if (kind === 'conflict') h.video.currentSrc = master.replace('345', '678');
+    h.hover();
+    await h.click();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0][6], kind === 'one' ? master : undefined);
+  }
 });
