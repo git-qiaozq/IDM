@@ -1,5 +1,10 @@
 # What's New
 
+## 0.23.17 · 2026-12-14（开发版）
+
+- On-demand videos, including those from custom sites, now show a percentage and total size when available. Estimated sizes are marked as approximate. Hover over the percentage to see the estimated time remaining.
+- Fixed overly optimistic completion times for concurrent downloads. IDM hides the overall estimate until it can calculate the time remaining for every active download.
+
 ## 0.23.16 · 2026-12-14（开发版）
 
 - Fixed an issue that prevented IDM from identifying videos on some X post pages or reported them as unavailable.

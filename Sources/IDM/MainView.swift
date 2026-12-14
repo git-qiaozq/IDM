@@ -1203,7 +1203,7 @@ struct TaskRow: View {
                                    createdAt: item.createdAt, located: item.thunderLocated,
                                    gone: item.thunderGone)
                     } else { Text(L(item.originLabel ?? item.origin)) }
-                    Text(sizeText)
+                    Text(sizeText).layoutPriority(1)
                     if let archive = item.archiveProgress {
                         Text("已下载 \(archive.saved)/\(archive.total) 个文件")
                     }
@@ -1305,6 +1305,7 @@ struct TaskRow: View {
                 } else {
                     // 第二行固定占位：文字有时为空，高度变了第一行会上下跳
                     Text(L(secondary)).font(.system(size: 13)).foregroundStyle(Theme.sub).monospacedDigit().lineLimit(1).frame(height: 17)
+                        .help(item.videoDownloadPercent == nil ? "" : remainingText(item.remainingSeconds))
                 }
             }
             .frame(width: 140, alignment: .trailing)
@@ -1439,7 +1440,7 @@ struct TaskRow: View {
         }
     }
     private var secondary: String {
-        if let percent = item.xDownloadPercent { return percent }
+        if let percent = item.videoDownloadPercent { return percent }
         return switch item.status {
         case .running where item.cloudProgress == 100: L("正在准备取回本机")
         case .running where item.cloudProgress != nil: String(localized: "\(item.cloudProgress ?? 0)%，完成后取回本机")

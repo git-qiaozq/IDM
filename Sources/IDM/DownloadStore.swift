@@ -105,12 +105,21 @@ struct Item: Identifiable, Equatable {
             (status == .running && total == 0 && cloudProgress == nil && !isThunder && rowProgressFraction == 0)
     }
 
-    var xDownloadPercent: String? {
-        guard case .video = source, origin == "X", !isLive,
+    var videoDownloadPercent: String? {
+        guard case .video = source, !isLive,
               status == .running || status == .paused,
               videoStage != .preparing, videoStage?.isPostProcessing != true,
               rowProgressFraction > 0 || total > 0 || estimatedTotal != nil else { return nil }
         return "\(min(99, Int(rowProgressFraction * 100)))%"
+    }
+
+    var remainingSeconds: Double {
+        guard status == .running, !isThunder, !isLive, !checking, cloudProgress == nil,
+              videoStage != .preparing, videoStage?.isPostProcessing != true,
+              archiveProgress?.packing != true, avgSpeed > 0 else { return .infinity }
+        let bytes = total > 0 ? total : (estimatedTotal ?? 0)
+        guard bytes > downloaded else { return .infinity }
+        return Double(bytes - downloaded) / Double(avgSpeed)
     }
 
     var facebookRowIsWorking: Bool {
@@ -1679,18 +1688,11 @@ final class DownloadStore: ObservableObject {
         return q.isEmpty ? list : list.filter { $0.title.localizedCaseInsensitiveContains(q) }
     }
 
-    /// 剩余时间按最近 5 秒的平均速度估，不跟着瞬时速度乱跳
-    var etaAll: Double {
-        // 无法准确判断迅雷网络速度和完成时间，不能把它算成全部任务的预计时间。
-        if items.contains(where: { item in
-            guard item.isActive else { return false }
-            if case .thunder = item.source { return true }
-            if item.isLive { return true }
-            return item.status != .running || item.checking || item.videoStage?.isPostProcessing == true
-        }) { return .infinity }
-        let left = items.filter(\.isActive).reduce(Int64(0)) { $0 + max(0, $1.total - $1.downloaded) }
-        let avg = items.filter(\.isActive).reduce(Int64(0)) { $0 + $1.avgSpeed }
-        return avg > 0 ? Double(left) / Double(avg) : .infinity
+    /// 并行下载按最晚完成的一项计算。任一任务耗时未知时，不显示全部完成时间。
+    var etaAll: Double { Self.completionTime(for: items) }
+
+    static func completionTime(for items: [Item]) -> Double {
+        items.lazy.filter(\.isActive).map(\.remainingSeconds).max() ?? .infinity
     }
 
     /// 当前页面里按显示顺序排列的任务（键盘上下移动用）
