@@ -120,6 +120,14 @@ git diff upstream/master...main
 
 确认后在干净的 `main` 上执行 `./script/sync_upstream.py --merge`，如需同步两条分支到 fork 再加 `--push`。脚本保留官方提交历史，排除明确的 Windows 专属路径。遇到冲突或需要人工复核的改动时停止并保留现场。
 
+## 下载组件与内核构建
+
+`engine/components.lock.json` 固定 Gopeed 基线、补丁、Go 工具链及视频组件版本和摘要。修改组件后运行 `python3 -B script/test_component_checks.py`。首次构建自动生成内核和同名的 `.build.json`，以后打包前还会核对缓存。内核或凭据不匹配时，核对来源后用 `./script/build_engine.sh` 重新编译。需要隔离构建时将 `IDM_ENGINE_DIR` 设为新的绝对路径。指定 `IDM_ENGINE_BIN` 时也必须提供配套凭据。
+
+签名前会核对内核副本和视频组件版本，并在应用资源目录写入 `components.json`。其中内核摘要对应签名前的文件，安装后的文件用代码签名核验。
+
+正式打包前，用 `python3 -B script/review_components.py --output /path/to/review.json` 生成新的核验报告。人工复核各项版本及来源，确定沿用锁定版本后，在报告中将 `decision` 改为 `keep` 并填写 `reason`，再将 `IDM_COMPONENT_REVIEW` 指向这份报告。报告有效期为 24 小时，版本锁变更后需重新核验。正式版仍按本项目的标签、更新日志和 Apple 芯片发布规则构建。开发版无需这份报告。
+
 ## 更新本机安装
 
 IDM 只查询[本项目的发布记录](https://github.com/git-qiaozq/IDM/releases)。开发版只提供发布说明，未发布正式版时可查看本机记录。单独更新本机开发版时，在 `main` 上按 [开发版安装说明](AGENTS.md) 更新版本、记录改动并测试，运行 `./script/build_app.sh --install-dev` 即可。

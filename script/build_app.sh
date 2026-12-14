@@ -2,18 +2,11 @@
 # build_app.sh [run|package] —— 编译、打包成 dist/IDM.app（run 时顺便打开）
 # ARCH=arm64|x86_64 指定芯片（默认本机）；本机以外的芯片只打包到 dist/<芯片>/，不会打开
 set -euo pipefail
-APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.23.13"
+APP_NAME="IDM"; EXECUTABLE_NAME="IDM"; BUNDLE_ID="io.github.git-qiaozq.idm"; APP_VERSION="0.23.14"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in arm64) GOARCH=arm64 ;; x86_64) GOARCH=amd64 ;; *) echo "ARCH 只能是 arm64 或 x86_64"; exit 1 ;; esac
 ENGINE_BIN="${IDM_ENGINE_BIN:-${IDM_ENGINE_DIR:-$ROOT/tmp/native-engine}/gopeed-idm-$GOARCH}"
-if [[ -z "${IDM_ENGINE_BIN:-}" && ( ! -x "$ENGINE_BIN" || script/build_engine.sh -nt "$ENGINE_BIN" || engine/shandian-gopeed-v1.9.3.patch -nt "$ENGINE_BIN" ) ]]; then
-  IDM_ENGINE_ARCHS="$GOARCH" ./script/build_engine.sh
-fi
-if [[ ! -x "$ENGINE_BIN" ]]; then
-  echo "找不到可执行的下载内核：${ENGINE_BIN}。请先运行 script/build_engine.sh 编译内核。" >&2
-  exit 1
-fi
 if [[ "$ARCH" == "$(uname -m)" ]]; then APP="$ROOT/dist/$APP_NAME.app"; else APP="$ROOT/dist/$ARCH/$APP_NAME.app"; fi
 APP="${IDM_BUILD_APP_PATH:-${SHANDIAN_BUILD_APP_PATH:-$APP}}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
@@ -54,6 +47,20 @@ elif [[ "${1:-}" == "--install-dev" ]]; then
   check_changelog CHANGELOG.md "（开发版）"
 fi
 
+CHECK="$ROOT/script/components.py"
+COMPONENT_ARGS=(--binary "$ENGINE_BIN" --arch "$GOARCH")
+if [[ "$DEV_BUILD" == 0 ]]; then
+  : "${IDM_COMPONENT_REVIEW:?正式包需先生成并人工核准组件检查报告}"
+  COMPONENT_ARGS+=(--release --review "$IDM_COMPONENT_REVIEW")
+fi
+# 旧版无凭据时从锁定源码重建。手动指定的内核始终严格核验，绝不覆盖。
+if [[ -z "${IDM_ENGINE_BIN:-}" && ( ! -x "$ENGINE_BIN" || ! -f "$ENGINE_BIN.build.json" ||
+      script/build_engine.sh -nt "$ENGINE_BIN" || engine/shandian-gopeed-v1.9.3.patch -nt "$ENGINE_BIN" ) ]]; then
+  IDM_ENGINE_ARCHS="$GOARCH" ./script/build_engine.sh
+fi
+[[ -x "$ENGINE_BIN" ]] || { echo "找不到可执行的下载内核：$ENGINE_BIN" >&2; exit 1; }
+python3 "$CHECK" check "${COMPONENT_ARGS[@]}"
+
 TRIPLE="$ARCH-apple-macosx14.0"
 # 有外层沙箱（如编辑器内置终端）时 sandbox-exec 无法嵌套，可传 SWIFT_FLAGS=--disable-sandbox
 source script/mac_toolchain.sh
@@ -73,13 +80,13 @@ if [[ ! -f "$ICNS" || "$ROOT/Resources/AppIcon-source.png" -nt "$ICNS" ]]; then
 fi
 
 # 固定官方目录版：首次打包下载并校验，安装包自带，运行时仍可后台更新。
-YTDLP_VERSION="2026.11.23"
-YTDLP_SHA256="43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b"
+YTDLP_VERSION=$(python3 "$CHECK" read yt-dlp.version)
+YTDLP_SHA256=$(python3 "$CHECK" read yt-dlp.zipSHA256)
 YTDLP_CACHE="$ROOT/tmp/yt-dlp-$YTDLP_VERSION"
 YTDLP_ZIP="$YTDLP_CACHE/yt-dlp_macos.zip"
 mkdir -p "$YTDLP_CACHE"
 if [[ ! -f "$YTDLP_ZIP" ]] || ! printf '%s  %s\n' "$YTDLP_SHA256" "$YTDLP_ZIP" | shasum -a 256 -c >/dev/null 2>&1; then
-  curl -fL --retry 2 -o "$YTDLP_ZIP" "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/yt-dlp_macos.zip"
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$YTDLP_ZIP" "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/yt-dlp_macos.zip"
 fi
 printf '%s  %s\n' "$YTDLP_SHA256" "$YTDLP_ZIP" | shasum -a 256 -c >/dev/null
 
@@ -169,6 +176,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   </array>
 </dict></plist>
 PLIST
+# 在签名改写二进制之前，核对内核副本与组件版本，写入随包清单。
+python3 "$CHECK" bundle "${COMPONENT_ARGS[@]}" --resources "$APP/Contents/Resources"
 # 给 AI 工具用的 MCP 服务，先于 App 本身签名
 cp "$(dirname "$BIN")/IDMMCP" "$APP/Contents/MacOS/idm-mcp"
 if [[ "$DEV_BUILD" == 0 ]]; then

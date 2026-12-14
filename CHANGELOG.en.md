@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.14 · 2026-12-14（开发版）
+
+- Updated the download engine and bundled video extractor. The new extractor is available on first launch without a separate update.
+
 ## 0.23.13 · 2026-12-14（开发版）
 
 - Agent Tools settings now let you copy the setup prompt directly or expand it for a preview. Supported tools are listed in columns.
