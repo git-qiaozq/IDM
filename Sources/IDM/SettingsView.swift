@@ -787,7 +787,7 @@ enum SubtitleKeyPrompt {
     }
 }
 
-/// Only foreground controls can acquire a key. Results belong to one live request, not to a provider name.
+/// 连接测试结果只属于本次请求。
 @MainActor
 final class SubtitleKeyControls: ObservableObject {
     typealias Response = (ok: Bool, models: [String], message: String)
@@ -1078,7 +1078,11 @@ struct SubtitleServiceKeyPanel: View {
         var lines: [String] = []
         switch state {
         case .enabled, .local:
-            if state == .enabled { lines.append(L("退出 IDM 后本次授权结束，已存密钥不会删除。")) }
+            if state == .enabled {
+                lines.append(config.canUseSavedKey && !config.isLegacyKey
+                    ? L("重启 IDM 后会自动启用当前服务在钥匙串中保存的密钥。临时密钥仅本次有效。")
+                    : L("临时密钥仅本次有效，退出 IDM 后失效。"))
+            }
             if blankModel {
                 lines.append(L("填写模型名称，或点「获取模型」向此服务请求列表。"))
             } else {
@@ -1087,7 +1091,7 @@ struct SubtitleServiceKeyPanel: View {
                     : L("测试会获取模型列表并发送短请求，可能计费，不会切换模型。"))
             }
         case .remembered:
-            if !config.isLegacyKey { lines.append(L("启用时 macOS 可能请求钥匙串授权。退出 IDM 后需重新启用。")) }
+            if !config.isLegacyKey { lines.append(L("启动 IDM 时会自动启用当前服务的已存密钥。macOS 可能请求钥匙串授权。")) }
         case .empty:
             if !config.hasStoredKey { lines.append(L("不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。")) }
         case .invalid, .hidden: break

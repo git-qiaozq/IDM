@@ -64,6 +64,7 @@ final class SubtitleCredentialStore: @unchecked Sendable {
     private var skipped = Set<String>()
     private var failed = Set<String>()
     private var corrupt = false
+    private var attemptedRestore = false
 
     init(defaults: UserDefaults, vault: any SubtitleSecretVault) {
         self.defaults = defaults
@@ -80,7 +81,7 @@ final class SubtitleCredentialStore: @unchecked Sendable {
         var original = try decoded(Self.key)
         // Existing custom keys can only be used with the address that was selected when saved.
         if original.customKeyEndpoint == nil, original.provider == .custom,
-           original.apiKeys["custom"] != nil || original.secureKeyRefs?["custom"] != nil {
+           original.apiKeys["custom"] != nil, original.secureKeyRefs?["custom"] == nil {
             original.customKeyEndpoint = original.serviceEndpoint
         }
         guard original.containsLegacyKeys, defaults.object(forKey: Self.preferencesKey) != nil else { return original }
@@ -92,7 +93,7 @@ final class SubtitleCredentialStore: @unchecked Sendable {
         return current
     }
 
-    // Launch, menus, badges and enqueuing read metadata only. No probes or migrations.
+    // 普通配置读取不访问钥匙串。只有应用启动和用户操作可以启用密钥。
     func load() -> SubtitlePolishConfig {
         metadata.withLock {
             do {
@@ -181,8 +182,24 @@ final class SubtitleCredentialStore: @unchecked Sendable {
         }
     }
 
-    /// The only entry to stored credentials is a foreground button with a visible destination.
+    /// 启动时只恢复当前服务明确保存到钥匙串的密钥，不自动迁移旧版明文。
+    @discardableResult
+    func restoreAtLaunch() -> Bool {
+        let config = load()
+        guard metadata.withLock({
+            guard !attemptedRestore else { return false }
+            attemptedRestore = true
+            return config.aiEnabled && config.provider.needsAPIKey && config.canUseSavedKey
+                && !config.isLegacyKey && config.sessionToken == nil && !skipped.contains(config.consentScope)
+        }) else { return false }
+        return activate(config, source: .saved, remember: false, restoring: true)
+    }
+
     func use(_ config: SubtitlePolishConfig, source: Source, remember: Bool = false) -> Bool {
+        activate(config, source: source, remember: remember, restoring: false)
+    }
+
+    private func activate(_ config: SubtitlePolishConfig, source: Source, remember: Bool, restoring: Bool) -> Bool {
         guard config.provider.needsAPIKey, let endpoint = config.serviceEndpoint else { return false }
         let id = config.provider.rawValue
         return credentials.withLock {
@@ -190,6 +207,11 @@ final class SubtitleCredentialStore: @unchecked Sendable {
                 let value = try metadata.withLock { try stored() }
                 guard value.provider == config.provider, value.serviceEndpoint == endpoint, value.aiEnabled else {
                     throw Failure.mismatch
+                }
+                if restoring {
+                    guard let ref = try reference(in: value, id: id), ref == config.secureKeyRefs?[id],
+                          metadata.withLock({ sessions[id] == nil && !skipped.contains(config.consentScope) })
+                    else { return false }
                 }
                 let secret: String
                 switch source {
@@ -212,16 +234,23 @@ final class SubtitleCredentialStore: @unchecked Sendable {
                     }
                 }
                 guard !secret.isEmpty else { throw Failure.mismatch }
-                try metadata.withLock {
+                return try metadata.withLock {
                     let live = try stored()
                     guard live.provider == config.provider, live.serviceEndpoint == endpoint, live.aiEnabled else {
                         throw Failure.mismatch
                     }
+                    // 等待系统授权期间，用户可能已暂停使用或更换服务。
+                    if restoring {
+                        guard sessions[id] == nil, !skipped.contains(config.consentScope),
+                              try reference(in: live, id: id) == config.secureKeyRefs?[id],
+                              config.provider != .custom || live.customKeyEndpoint == endpoint
+                        else { return false }
+                    }
                     sessions[id] = Access(endpoint: endpoint, secret: secret)
                     skipped.remove(config.consentScope)
                     failed.remove(config.consentScope)
+                    return true
                 }
-                return true
             } catch {
                 metadata.withLock {
                     if sessions[id]?.token == config.sessionToken { sessions[id] = nil }

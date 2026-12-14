@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.8 · 2026-12-14（开发版）
+
+- When AI subtitle translation is on, IDM automatically activates the selected service’s saved Keychain key at launch. Temporary keys still expire when you quit.
+
 ## 0.23.7 · 2026-12-14（开发版）
 
 - Hover over or click the question marks in Subtitle settings to see how translation services, key authorization and connection tests work.

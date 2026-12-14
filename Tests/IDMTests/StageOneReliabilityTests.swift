@@ -270,6 +270,7 @@ struct StageOneReliabilityTests {
         defaults.set(prior, forKey: key)
         let state = store.load()
         #expect(state.isLegacyKey && !state.isConfiguredForAI)
+        #expect(!store.restoreAtLaunch())
         #expect(store.use(state, source: .saved))
         #expect(store.load().forServiceRequest(using: store)?.effectiveAPIKey == "old-A")
         #expect(defaults.data(forKey: key) == prior && vault.calls == 0)
@@ -303,7 +304,61 @@ struct StageOneReliabilityTests {
         #expect(vault.calls == before)
     }
 
-    @Test func rememberedAccessOnlyOnAUserActionEvenAfterDenial() throws {
+    @Test func launchRestoresOnlyTheSelectedSavedKeyAndRespectsPause() throws {
+        let (suite, defaults, vault, store) = try fixture()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var config = SubtitlePolishConfig()
+        config.aiEnabled = true
+        config.provider = .kimi
+        #expect(store.save(config))
+        #expect(store.use(store.load(), source: .typed("other"), remember: true))
+        config.provider = .deepseek
+        #expect(store.save(config))
+        #expect(store.use(store.load(), source: .typed("saved"), remember: true))
+        #expect(store.use(store.load(), source: .typed("temporary")))
+        let before = defaults.data(forKey: SubtitleCredentialStore.key)
+        let reopened = SubtitleCredentialStore(defaults: defaults, vault: vault)
+        let count = vault.reads.count
+        #expect(reopened.restoreAtLaunch())
+        let active = reopened.load()
+        #expect(active.isConfiguredForAI && active.sessionTokens.count == 1)
+        #expect(active.forServiceRequest(using: reopened)?.effectiveAPIKey == "saved")
+        #expect(vault.reads.count == count + 1 && vault.reads.last == active.secureKeyRefs?["deepseek"])
+        #expect(defaults.data(forKey: SubtitleCredentialStore.key) == before)
+        reopened.skip(active)
+        #expect(!reopened.restoreAtLaunch() && !reopened.load().isConfiguredForAI)
+        let next = SubtitleCredentialStore(defaults: defaults, vault: vault)
+        #expect(next.restoreAtLaunch())
+        #expect(next.forget(next.load()))
+        #expect(!SubtitleCredentialStore(defaults: defaults, vault: vault).restoreAtLaunch())
+    }
+
+    @Test func launchSkipsDisabledTemporaryAndMismatchedKeys() throws {
+        let (suite, defaults, vault, store) = try fixture()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var config = SubtitlePolishConfig()
+        config.aiEnabled = true
+        config.provider = .custom
+        config.baseURL = "https://example.org/api"
+        #expect(store.save(config))
+        #expect(store.use(store.load(), source: .typed("temporary")))
+        #expect(!SubtitleCredentialStore(defaults: defaults, vault: vault).restoreAtLaunch())
+        #expect(vault.calls == 0)
+        #expect(store.use(store.load(), source: .typed("remembered"), remember: true))
+        let reopened = SubtitleCredentialStore(defaults: defaults, vault: vault)
+        #expect(reopened.restoreAtLaunch())
+        let count = vault.calls
+        config.aiEnabled = false
+        #expect(store.save(config))
+        #expect(!SubtitleCredentialStore(defaults: defaults, vault: vault).restoreAtLaunch())
+        config.aiEnabled = true
+        config.baseURL = "https://other.example.org/api"
+        #expect(store.save(config))
+        #expect(!SubtitleCredentialStore(defaults: defaults, vault: vault).restoreAtLaunch())
+        #expect(vault.calls == count)
+    }
+
+    @Test func deniedLaunchRestoreAllowsManualRetryWithoutRepeatedReads() throws {
         let (suite, defaults, vault, store) = try fixture()
         defer { defaults.removePersistentDomain(forName: suite) }
         var old = SubtitlePolishConfig()
@@ -319,7 +374,8 @@ struct StageOneReliabilityTests {
         let saved = reopened.load()
         #expect(saved.canUseSavedKey && !saved.isConfiguredForAI && vault.calls == 2)
         vault.denyRead = true
-        #expect(!reopened.use(saved, source: .saved))
+        #expect(!reopened.restoreAtLaunch())
+        #expect(!reopened.restoreAtLaunch())
         #expect(reopened.hasWarning(for: saved))
         DispatchQueue.concurrentPerform(iterations: 12) { _ in
             precondition(reopened.load().forServiceRequest(using: reopened) == nil)
