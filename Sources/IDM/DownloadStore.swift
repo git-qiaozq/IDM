@@ -134,6 +134,13 @@ struct Item: Identifiable, Equatable {
 
 enum Pane: Hashable {
     case active, done, trash, category(Category)
+    var supportsLibrarySelection: Bool {
+        switch self {
+        case .done, .category: true
+        case .active, .trash: false
+        }
+    }
+
     var title: String {
         switch self {
         case .active: "正在下载"
@@ -151,8 +158,16 @@ final class DownloadStore: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published private(set) var speedHistory: [Double] = Array(repeating: 0, count: 60)
     @Published private(set) var engineState: EngineState = .starting
-    @Published var section: Pane = .active
-    @Published var search = ""
+    @Published var section: Pane = .active {
+        didSet {
+            if oldValue != section && oldValue.supportsLibrarySelection { endLibrarySelection() }
+        }
+    }
+    @Published var search = "" {
+        didSet {
+            if oldValue != search && section.supportsLibrarySelection { clearSelection() }
+        }
+    }
     @Published var showNewSheet = false
     @Published var newLinksText = ""
     @Published var clipboardLinks: [String]?     // 剪贴板里发现的新链接（一段文字里可能有多个）
@@ -302,6 +317,32 @@ final class DownloadStore: ObservableObject {
         }
     }
     @Published var selectedIDs: Set<String> = [] // ⌘ / Shift 多选集合
+    @Published private(set) var isSelectingTasks = false
+
+    func beginLibrarySelection() {
+        guard section.supportsLibrarySelection else { return }
+        isSelectingTasks = true
+    }
+
+    func endLibrarySelection() {
+        isSelectingTasks = false
+        clearSelection()
+    }
+
+    var selectedVisibleItems: [Item] {
+        visibleItems.filter { isSelected($0.id) }
+    }
+
+    func selectAllVisibleTasks(toggle: Bool = false) {
+        let list = visibleItems
+        guard section.supportsLibrarySelection, !list.isEmpty else { return }
+        beginLibrarySelection()
+        if toggle && list.allSatisfy({ isSelected($0.id) }) {
+            clearSelection()
+        } else {
+            selectAll(in: list)
+        }
+    }
 
     func isSelected(_ id: String) -> Bool {
         selectedIDs.contains(id)
@@ -318,7 +359,7 @@ final class DownloadStore: ObservableObject {
             let rangeIDs = Set(list[range].map(\.id))
             if command { selectedIDs.formUnion(rangeIDs) } else { selectedIDs = rangeIDs }
             selectedID = id
-        } else if command {
+        } else if command || isSelectingTasks {
             selectionAnchor = id
             updatingMultiSelection = true
             defer { updatingMultiSelection = false }
@@ -1249,6 +1290,12 @@ final class DownloadStore: ObservableObject {
 
     let updates = UpdateChecker()
 
+    /// 预览和交互测试使用内存里的样例，不加载本机任务或启动下载服务。
+    convenience init(previewItems: [Item]) {
+        self.init(startServices: false)
+        items = previewItems
+    }
+
     init(startServices: Bool = true) {
         guard startServices else { return }
         loadTaskRecords()
@@ -1698,10 +1745,12 @@ final class DownloadStore: ObservableObject {
     /// 当前页面里按显示顺序排列的任务（键盘上下移动用）
     var visibleItems: [Item] {
         switch section {
-        case .active: activeItems
-        case .done: doneItems
-        case .trash: []
-        case .category(let c): items(in: c).filter(\.isActive) + items(in: c).filter { !$0.isActive }
+        case .active: return activeItems
+        case .done: return doneItems
+        case .trash: return []
+        case .category(let c):
+            let matches = items(in: c)
+            return matches.filter(\.isActive) + matches.filter { !$0.isActive }
         }
     }
 
@@ -1732,7 +1781,10 @@ final class DownloadStore: ObservableObject {
             if shift && selectedID != nil { selectItem(next, in: list, command: false, shift: true) }
             else { selectedID = next }
             scrollTarget = next
-        case .space, .return: if let i { primaryAction(list[i]) } else { return false }
+        case .space, .return:
+            guard let i else { return false }
+            if isSelectingTasks { selectItem(list[i].id, in: list, command: false, shift: false) }
+            else { primaryAction(list[i]) }
         case .delete, .deleteForward: if let i { removalTarget = list[i] } else { return false }
         default: return false
         }

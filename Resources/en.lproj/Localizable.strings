@@ -278,6 +278,14 @@
 "类型" = "Type";
 "大小" = "Size";
 "全选" = "Select All";
+"多选" = "Select";
+"取消全选" = "Deselect All";
+"取消选择（Esc）" = "Clear Selection (Esc)";
+"访达显示" = "Show in Finder";
+"移除所选 %d 个任务？" = "Remove %d selected tasks?";
+"其中 %d 项尚未完成，进行中的下载将停止。" = "%d selected tasks are unfinished. Any selected downloads in progress will stop.";
+"任务将移到回收站，可以重新下载。" = "The tasks will move to Trash and can be downloaded again.";
+"只从列表中移除这些任务。" = "Only the selected tasks will be removed from the list.";
 "只选正片" = "Main Video Only";
 "已选 %lld 个，共 %@" = "%lld selected, %@";
 "画质" = "Quality";

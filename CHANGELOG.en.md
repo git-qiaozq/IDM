@@ -1,5 +1,10 @@
 # What's New
 
+## 0.23.18 · 2026-12-14（开发版）
+
+- Use Select in Completed or any Library category to choose tasks in list or grid view and delete them together. During a search, Select All applies only to matching tasks.
+- Before removal, IDM shows how many tasks you selected and how many are unfinished. You can choose whether to move local files to the Trash as well.
+
 ## 0.23.17 · 2026-12-14（开发版）
 
 - On-demand videos, including those from custom sites, now show a percentage and total size when available. Estimated sizes are marked as approximate. Hover over the percentage to see the estimated time remaining.

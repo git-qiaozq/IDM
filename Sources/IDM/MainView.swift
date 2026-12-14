@@ -108,6 +108,7 @@ enum RemovalConfirm {
             let trash = hasFiles && alert.suppressionButton?.state == .on
             if hasFiles { UserDefaults.standard.set(trash, forKey: key) }
             store.remove(item, moveFiles: trash)
+            if store.isSelectingTasks { store.endLibrarySelection() }
         }
         if let w = NSApp.keyWindow ?? NSApp.mainWindow { alert.beginSheetModal(for: w, completionHandler: finish) }
         else { finish(alert.runModal()) }
@@ -116,7 +117,7 @@ enum RemovalConfirm {
     static func presentBatch(_ items: [Item], store: DownloadStore) {
         guard !items.isEmpty else { return }
         if items.count == 1 { present(items[0], store: store); return }
-        let anyActive = items.contains(where: \.isActive)
+        let activeCount = items.filter(\.isActive).count
         let hasFiles = items.contains { item in
             if case .pending = item.source { return false }
             guard !item.fileGone, let f = item.location ?? item.file else { return false }
@@ -124,14 +125,14 @@ enum RemovalConfirm {
         }
         let alert = NSAlert()
         alert.messageText = String(format: L("移除所选 %d 个任务？"), items.count)
-        alert.informativeText = anyActive
-            ? L("进行中的下载将停止。")
+        alert.informativeText = activeCount > 0
+            ? String(format: L("其中 %d 项尚未完成，进行中的下载将停止。"), activeCount)
             : hasFiles ? L("任务将移到回收站，可以重新下载。") : L("只从列表中移除这些任务。")
         alert.addButton(withTitle: L("移除"))
         alert.addButton(withTitle: L("取消"))
         if hasFiles {
             alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = anyActive ? L("同时将已下载的部分移到废纸篓") : L("同时将文件移到废纸篓")
+            alert.suppressionButton?.title = activeCount == items.count ? L("同时将已下载的部分移到废纸篓") : L("同时将文件移到废纸篓")
             alert.suppressionButton?.state = UserDefaults.standard.bool(forKey: key) ? .on : .off
         }
         let finish: (NSApplication.ModalResponse) -> Void = { r in
@@ -139,7 +140,7 @@ enum RemovalConfirm {
             let trash = hasFiles && alert.suppressionButton?.state == .on
             if hasFiles { UserDefaults.standard.set(trash, forKey: key) }
             for item in items { store.remove(item, moveFiles: trash) }
-            store.clearSelection()
+            store.endLibrarySelection()
         }
         if let w = NSApp.keyWindow ?? NSApp.mainWindow { alert.beginSheetModal(for: w, completionHandler: finish) }
         else { finish(alert.runModal()) }
@@ -310,9 +311,10 @@ private struct DetailPane: View {
         VStack(alignment: .leading, spacing: 0) {
             switch store.section {
             case .active: ActivePage(store: store)
-            case .done: DonePage(store: store, items: store.doneItems, rowLayout: completedRowLayout).padding(.top, 8)
+            case .done, .category:
+                LibraryPage(store: store, items: store.visibleItems, rowLayout: completedRowLayout)
+                    .padding(.top, 8)
             case .trash: TrashPage(store: store)
-            case .category(let c): CategoryPage(store: store, category: c)
             }
         }
         .padding(.horizontal, 24).padding(.top, 8)
@@ -324,9 +326,17 @@ private struct DetailPane: View {
             switch command {
             case .previous, .next:
                 return store.handleKey(command == .next ? .downArrow : .upArrow, shift: NSEvent.modifierFlags.contains(.shift))
+            case .selectAll:
+                guard store.section.supportsLibrarySelection else { return false }
+                if !repeated { store.selectAllVisibleTasks() }
+                return true
+            case .cancel:
+                guard store.isSelectingTasks else { return false }
+                store.endLibrarySelection()
+                return true
             case .remove:
                 guard !repeated else { return true }
-                let selected = store.visibleItems.filter { store.isSelected($0.id) }
+                let selected = store.selectedVisibleItems
                 if selected.count > 1 { RemovalConfirm.presentBatch(selected, store: store); return true }
                 return store.handleKey(.delete)
             default: return false
@@ -334,7 +344,7 @@ private struct DetailPane: View {
         })
         .onKeyPress(keys: [.space, .return, .escape]) { press in
             guard press.modifiers.isEmpty else { return .ignored }
-            if press.key == .escape { store.clearSelection(); return .handled }
+            if press.key == .escape { store.endLibrarySelection(); return .handled }
             return store.handleKey(press.key) ? .handled : .ignored
         }
         .onChange(of: store.section) {
@@ -407,6 +417,18 @@ private struct ToolbarItems: ToolbarContent {
                     Label(L("退出全屏"), systemImage: "arrow.down.right.and.arrow.up.left")
                 }
                 .help(L("退出全屏（Esc）"))
+            }
+            if store.section.supportsLibrarySelection {
+                Button {
+                    if store.isSelectingTasks { store.endLibrarySelection() }
+                    else { store.beginLibrarySelection() }
+                } label: {
+                    Label(store.isSelectingTasks ? L("取消") : L("多选"),
+                          systemImage: store.isSelectingTasks ? "xmark" : "checklist")
+                        .labelStyle(.titleAndIcon)
+                }
+                .disabled(!store.isSelectingTasks && store.visibleItems.isEmpty)
+                .help(store.isSelectingTasks ? L("取消选择（Esc）") : L("多选"))
             }
             if store.section != .active {
                 Button { completedRowLayout.toggle() } label: {
@@ -1334,7 +1356,7 @@ struct TaskRow: View {
                 CircleIconButton(symbol: "xmark", help: item.isLive && item.status == .running ? L("取消录制并移除") : L("移除这条任务")) { store.removalTarget = item }
             }
             .frame(width: 164, alignment: .trailing)
-            .opacity(hover.on || (selected && store.selectedIDs.count <= 1) ? 1 : 0)
+            .opacity(!store.isSelectingTasks && (hover.on || (selected && store.selectedIDs.count <= 1)) ? 1 : 0)
         }
         .padding(.vertical, 10).padding(.horizontal, 10)
         .background(selectionShape
@@ -1596,7 +1618,7 @@ private struct ItemMenu: View {
     @ObservedObject private var subtitleSettings = SubtitleMenuSettings.shared
     let item: Item
     var body: some View {
-        let multiSelected = store.isSelected(item.id) ? store.items.filter { store.isSelected($0.id) } : []
+        let multiSelected = store.isSelected(item.id) ? store.selectedVisibleItems : []
         if multiSelected.count > 1 {
             if multiSelected.allSatisfy(\.isActive) {
                 if multiSelected.contains(where: { $0.canPause && $0.status != .paused && !$0.isFailed }) {
@@ -1797,36 +1819,20 @@ private struct SubtitleActions: View {
     }
 }
 
-struct DonePage: View {
+/// 已完成和各资料库分类共用搜索结果、选中范围与操作栏。
+struct LibraryPage: View {
     @ObservedObject var store: DownloadStore
     let items: [Item]
-    var subtitle: String?       // 分类页里「已完成」小标题；页面标题在窗口工具栏
-    var rowLayout = true
+    let rowLayout: Bool
     @State private var hoveredID: String?
-    private var selectedItems: [Item] { items.filter { store.selectedIDs.contains($0.id) } }
 
     var body: some View {
+        let active = items.filter(\.isActive)
+        let completed = items.filter { !$0.isActive }
+        let selected = items.filter { store.isSelected($0.id) }
         VStack(alignment: .leading, spacing: 0) {
-            if let subtitle { Text(subtitle).font(.system(size: 15, weight: .semibold)).padding(.bottom, 10) }
-            if selectedItems.count > 1 {
-                HStack(spacing: 10) {
-                    Text(String(format: L("已选 %d 项"), selectedItems.count))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .monospacedDigit()
-                    Spacer()
-                    BatchActionButton(title: L("访达显示"), symbol: "folder") {
-                        let urls = selectedItems.compactMap { $0.location ?? $0.file }
-                        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
-                    }
-                    BatchActionButton(title: L("移除"), symbol: "trash") {
-                        RemovalConfirm.presentBatch(selectedItems, store: store)
-                    }
-                    BatchCloseButton { store.clearSelection() }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-                .padding(.bottom, 10)
+            if store.isSelectingTasks || selected.count > 1 {
+                selectionBar(selected)
             }
             if items.isEmpty {
                 Text("暂无").font(.system(size: 14)).foregroundStyle(Theme.sub)
@@ -1834,23 +1840,41 @@ struct DonePage: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        ZStack(alignment: .topLeading) {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { store.clearSelection() }
-                            if rowLayout {
-                                LazyVStack(spacing: 0) {
-                                    ForEach(items) { DoneRow(store: store, item: $0, siblings: items, hoveredID: $hoveredID).id($0.id) }
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            if !active.isEmpty {
+                                Text("进行中").font(.system(size: 15, weight: .semibold)).padding(.bottom, 6)
+                                ForEach(active) { item in
+                                    TaskRow(store: store, item: item, siblings: items)
+                                        .modifier(LibrarySelectionControl(store: store, item: item))
+                                        .id(item.id)
                                 }
-                                .padding(.bottom, 24)
+                                if !completed.isEmpty {
+                                    Text("已完成").font(.system(size: 15, weight: .semibold))
+                                        .padding(.top, 20).padding(.bottom, 10)
+                                }
+                            }
+                            if rowLayout {
+                                ForEach(completed) { item in
+                                    DoneRow(store: store, item: item, siblings: items, hoveredID: $hoveredID)
+                                        .modifier(LibrarySelectionControl(store: store, item: item))
+                                        .id(item.id)
+                                }
                             } else {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 196, maximum: 240), spacing: 18, alignment: .top)], spacing: 22) {
-                                    ForEach(items) { DoneCard(store: store, item: $0, siblings: items).id($0.id) }
+                                    ForEach(completed) { item in
+                                        DoneCard(store: store, item: item, siblings: items)
+                                            .modifier(LibrarySelectionControl(store: store, item: item, card: true))
+                                            .id(item.id)
+                                    }
                                 }
-                                .padding(.bottom, 24)
                             }
                         }
+                        .padding(.bottom, 24)
                         .frame(maxWidth: .infinity, minHeight: 500, alignment: .topLeading)
+                        .background {
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture { if !store.isSelectingTasks { store.clearSelection() } }
+                        }
                     }
                     .onHover { if !$0 { hoveredID = nil } }
                     .onDisappear { hoveredID = nil }
@@ -1858,6 +1882,72 @@ struct DonePage: View {
                 }
             }
         }
+    }
+
+    private func selectionBar(_ selected: [Item]) -> some View {
+        let all = !items.isEmpty && selected.count == items.count
+        return HStack(spacing: 12) {
+            Button { store.selectAllVisibleTasks(toggle: true) } label: {
+                Label(all ? L("取消全选") : L("全选"), systemImage: all ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(Theme.tint)
+            }
+            .buttonStyle(.plain)
+            .disabled(items.isEmpty)
+            Text(String(format: L("已选 %d 项"), selected.count))
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.sub).monospacedDigit()
+            Spacer()
+            if selected.contains(where: { !$0.fileGone && ($0.location ?? $0.file) != nil }) {
+                BatchActionButton(title: L("访达显示"), symbol: "folder") {
+                    let urls = store.selectedVisibleItems.filter { !$0.fileGone }.compactMap { $0.location ?? $0.file }
+                    if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+                }
+            }
+            BatchActionButton(title: L("删除"), symbol: "trash") {
+                RemovalConfirm.presentBatch(store.selectedVisibleItems, store: store)
+            }
+            .disabled(selected.isEmpty)
+            .opacity(selected.isEmpty ? 0.45 : 1)
+            if !store.isSelectingTasks {
+                BatchCloseButton { store.clearSelection() }
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .padding(.bottom, 10)
+    }
+}
+
+/// 多选时整行或整张卡片只负责勾选，避免误开文件或暂停下载。
+private struct LibrarySelectionControl: ViewModifier {
+    @ObservedObject var store: DownloadStore
+    let item: Item
+    var card = false
+
+    func body(content: Content) -> some View {
+        let choosing = store.isSelectingTasks
+        let selected = store.isSelected(item.id)
+        content
+            .allowsHitTesting(!choosing)
+            .accessibilityHidden(choosing)
+            .padding(.leading, choosing && !card ? 30 : 0)
+            .overlay {
+                if choosing {
+                    Button {
+                        store.selectItem(item.id, in: store.visibleItems, command: false, shift: NSEvent.modifierFlags.contains(.shift))
+                    } label: {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(selected ? Theme.tint : card ? Color.white : Theme.sub)
+                            .background(Circle().fill(card ? Color.black.opacity(0.55) : Color.clear))
+                            .padding(card ? 9 : 5)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: card ? .topLeading : .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
     }
 }
 
@@ -1884,7 +1974,7 @@ private struct DoneRow: View {
                         CircleIconButton(symbol: "trash", help: L("移除")) { store.clearSelection(); store.removalTarget = item }
                     }
                     .frame(width: 66, alignment: .trailing)
-                    .opacity(hovering || (selected && store.selectedIDs.count <= 1) ? 1 : 0)
+                    .opacity(!store.isSelectingTasks && (hovering || (selected && store.selectedIDs.count <= 1)) ? 1 : 0)
                     .allowsHitTesting(hovering || (selected && store.selectedIDs.count <= 1))
                     if let proc = item.localProcessing {
                         Text("\(proc.label) \(Int(proc.progress * 100))%")
@@ -2114,27 +2204,6 @@ private struct FolderDrawerSheet: View {
             }
         }
         files = list.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-    }
-}
-
-/// 分类页：进行中的用任务行，下完的用画面卡片
-private struct CategoryPage: View {
-    @ObservedObject var store: DownloadStore
-    let category: Category
-    @AppStorage("completedRowLayout") private var rowLayout = true
-    var body: some View {
-        let all = store.items(in: category)
-        let active = all.filter(\.isActive)
-        VStack(alignment: .leading, spacing: 0) {
-            if !active.isEmpty {
-                Text("进行中").font(.system(size: 15, weight: .semibold)).padding(.bottom, 6)
-                ForEach(active) { TaskRow(store: store, item: $0) }
-                Spacer().frame(height: 20)
-                DonePage(store: store, items: all.filter { !$0.isActive }, subtitle: L("已完成"), rowLayout: rowLayout)
-            } else {
-                DonePage(store: store, items: all, rowLayout: rowLayout).padding(.top, 8)
-            }
-        }
     }
 }
 
@@ -2468,6 +2537,8 @@ enum MainTaskKey: Equatable {
 
     static func nativeCommand(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Self? {
         let meaningful = flags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+        if keyCode == 0, meaningful == .command { return .selectAll }
+        if keyCode == 53, meaningful.isEmpty { return .cancel }
         if keyCode == 51, meaningful == .command { return .remove }
         return verticalArrow(keyCode: keyCode, flags: flags.subtracting(.shift)).map { $0 ? .next : .previous }
     }
