@@ -1068,9 +1068,40 @@ struct SubtitleServiceKeyPanel: View {
         }
     }
 
+    private var privacyHelp: String {
+        config.usesLocalEndpoint
+            ? String(format: L("请求只发给本机接口 %@。"), config.serviceName)
+            : String(format: L("翻译时，密钥、字幕和可能用到的视频标题只发给 %@，不经过 IDM 服务器，不发送视频文件。"), config.serviceName)
+    }
+
+    private var keyHelp: String {
+        var lines: [String] = []
+        switch state {
+        case .enabled, .local:
+            if state == .enabled { lines.append(L("退出 IDM 后本次授权结束，已存密钥不会删除。")) }
+            if blankModel {
+                lines.append(L("填写模型名称，或点「获取模型」向此服务请求列表。"))
+            } else {
+                lines.append(config.usesLocalEndpoint
+                    ? L("测试时会向本机接口发送一条短请求，不会更换模型。")
+                    : L("测试会获取模型列表并发送短请求，可能计费，不会切换模型。"))
+            }
+        case .remembered:
+            if !config.isLegacyKey { lines.append(L("启用时 macOS 可能请求钥匙串授权。退出 IDM 后需重新启用。")) }
+        case .empty:
+            if !config.hasStoredKey { lines.append(L("不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。")) }
+        case .invalid, .hidden: break
+        }
+        lines.append(privacyHelp)
+        return lines.joined(separator: "\n\n")
+    }
+
     private var identity: some View {
-        Label(title, systemImage: state == .enabled ? "key.fill" : "key")
-            .font(.system(size: 13, weight: .medium))
+        HStack(spacing: 4) {
+            Label(title, systemImage: state == .enabled ? "key.fill" : "key")
+                .font(.system(size: 13, weight: .medium))
+            SettingsHelp(keyHelp)
+        }
     }
 
     private var actions: some View {
@@ -1120,7 +1151,10 @@ struct SubtitleServiceKeyPanel: View {
     }
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: L("%@ 的 API 密钥"), config.serviceName)).fontWeight(.medium)
+            HStack(spacing: 4) {
+                Text(String(format: L("%@ 的 API 密钥"), config.serviceName)).fontWeight(.medium)
+                SettingsHelp(privacyHelp)
+            }
             note(L("请填写服务商提供的 API 密钥，不是 Mac 密码。"))
             SecureField(L("API 密钥"), text: $keys.input, prompt: Text(L("粘贴密钥")))
                 .labelsHidden().textFieldStyle(.roundedBorder)
@@ -1187,22 +1221,12 @@ struct SubtitleServiceKeyPanel: View {
         if let notice = keys.connection {
             SubtitleConnectionBanner(notice: notice)
         }
-        if state == .remembered {
-            if config.isLegacyKey {
-                Toggle(L("记住在这台 Mac"), isOn: $keys.remember).toggleStyle(.checkbox)
-                    .focused($focus, equals: .remember)
-                note(config.storageExplanation)
-            } else {
-                note(L("启用时 macOS 可能请求钥匙串授权。退出 IDM 后需重新启用。"))
-            }
-        } else if state == .empty {
-            note(config.hasStoredKey ? config.storageExplanation : L("不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。"))
-        } else if state == .enabled || state == .local {
-            if state == .enabled { note(L("退出 IDM 后本次授权结束，已存密钥不会删除。")) }
-            if blankModel { note(L("填写模型名称，或点「获取模型」向此服务请求列表。")) }
-            else { note(config.usesLocalEndpoint
-                        ? L("测试时会向本机接口发送一条短请求，不会更换模型。")
-                        : L("测试会获取模型列表并发送短请求，可能计费，不会切换模型。")) }
+        if state == .remembered && config.isLegacyKey {
+            Toggle(L("记住在这台 Mac"), isOn: $keys.remember).toggleStyle(.checkbox)
+                .focused($focus, equals: .remember)
+            note(config.storageExplanation)
+        } else if state == .empty && config.hasStoredKey {
+            note(config.storageExplanation)
         }
         if let status = keys.status {
             Text(status.text).font(.system(size: 12))
@@ -1222,11 +1246,6 @@ struct SubtitleServiceKeyPanel: View {
                 case .overview: overview
                 case .edit: editor
                 case .manage: management
-                }
-                if keys.mode != .manage {
-                    note(config.usesLocalEndpoint
-                         ? String(format: L("请求只发给本机接口 %@。"), config.serviceName)
-                         : String(format: L("翻译时，密钥、字幕和可能用到的视频标题只发给 %@，不经过 IDM 服务器，不发送视频文件。"), config.serviceName))
                 }
                 if keys.cancelling { note(L("正在结束上一次测试，请稍候。")) }
             }
@@ -1298,6 +1317,15 @@ struct SubtitleSettingsSection: View {
         ollamaStatusAlongsideCloud = (result.reachable, result.models)
     }
 
+    private var translationHelp: String {
+        [
+            L("视频自带字幕时，可在新建任务里选择只下原字幕或 AI 翻译。"),
+            L("不开启也能下载视频和原字幕。"),
+            L("云端模型 API：通常更快，复杂对白往往译得更自然；需联网，可能按用量计费。"),
+            L("本机模型：免费、离线，不上传字幕；通常稍慢，速度取决于所选模型和电脑性能。")
+        ].joined(separator: "\n\n")
+    }
+
     var body: some View {
         // 1. 基础字幕处理（零配置、离线）
         Section {
@@ -1311,7 +1339,7 @@ struct SubtitleSettingsSection: View {
         // 2. AI 字幕翻译与校对（放在 Whisper 前面，打开即见）
         Section {
             SettingsToggle("在任务中提供 AI 字幕校对与翻译", isOn: $config.aiEnabled,
-                           help: "新建任务时可以选择保留原字幕，或使用本机模型或云端服务翻译和校对。关闭后仍可下载视频和原字幕。")
+                           help: translationHelp)
                 .onChange(of: config.aiEnabled) {
                     keys.reset()
                     SubtitlePolishConfig.current = config
@@ -1319,15 +1347,6 @@ struct SubtitleSettingsSection: View {
                         ollamaManager.refresh()
                     }
                 }
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(config.aiEnabled
-                     ? L("视频自带字幕时，可在新建任务里选择只下原字幕或 AI 翻译。")
-                     : L("不开启也能下载视频和原字幕。"))
-                Text("云端模型 API：通常更快，复杂对白往往译得更自然；需联网，可能按用量计费。")
-                Text("本机模型：免费、离线，不上传字幕；通常稍慢，速度取决于所选模型和电脑性能。")
-            }
-            .font(.system(size: 12)).foregroundStyle(Theme.sub).fixedSize(horizontal: false, vertical: true)
 
             if config.aiEnabled {
                 HStack {

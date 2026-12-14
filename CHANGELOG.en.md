@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.7 · 2026-12-14（开发版）
+
+- Hover over or click the question marks in Subtitle settings to see how translation services, key authorization and connection tests work.
+
 ## 0.23.6 · 2026-12-14（开发版）
 
 - Subtitle translation keys are used for the current session by default. You can also save them in Keychain on this Mac.
