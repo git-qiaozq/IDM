@@ -185,7 +185,6 @@ struct SettingsView: View {
     @State private var tab = SettingsTab.general
     @ObservedObject private var settingsNav = SettingsNavigation.shared
     @State private var language = AppLanguage.current
-    @State private var aiCopied: String?
     @State private var dirsVersion = 0   // 改了位置后刷新显示
 
     var body: some View {
@@ -502,56 +501,9 @@ struct SettingsView: View {
                 .tabItem { Label("浏览器扩展", systemImage: "puzzlepiece.extension") }
                 .tag(SettingsTab.browser)
 
-            Form {
-            Section {
-                VStack(alignment: .leading, spacing: 14) {
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 4) {
-                            Text("配置指令").font(.system(size: 13, weight: .semibold))
-                            SettingsHelp("复制这段指令发给 Agent 工具，即可按现有配置接入 IDM。")
-                        }
-                        Text(verbatim: AITool.universalPrompt(path: Self.mcpPath))
-                            .font(.system(size: 12, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.faint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
-
-                        Button(aiCopied == "prompt" ? L("✓ 已复制配置指令") : L("一键复制配置指令")) {
-                            AppInfo.copy(AITool.universalPrompt(path: Self.mcpPath))
-                            aiCopied = "prompt"
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if aiCopied == "prompt" { aiCopied = nil } }
-                        }
-                        .buttonStyle(IDMPrimaryButtonStyle())
-                    }
-
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("支持的工具").font(.system(size: 13, weight: .semibold))
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(AITool.featuredAgentTools.prefix(5)), id: \.self) { toolBadge($0) }
-                            }
-                            HStack(spacing: 8) {
-                                ForEach(Array(AITool.featuredAgentTools.dropFirst(5)), id: \.self) { toolBadge($0) }
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-            } header: {
-                HStack(spacing: 4) {
-                    Text("给 Agent 工具用（MCP）").font(.system(size: 13.5, weight: .semibold))
-                    SettingsHelp("让 Agent 助手帮你提交下载、查看进度、暂停和继续。仅在本机运行，不能删除任务或本地文件。")
-                }
-            }
-            }
-            .formStyle(.grouped)
-            .tabItem { Label("Agent 工具", systemImage: "sparkles") }
-            .tag(SettingsTab.ai)
+            AgentSettingsView()
+                .tabItem { Label("Agent 工具", systemImage: "sparkles") }
+                .tag(SettingsTab.ai)
 
             AdvancedSettingsView()
                 .tabItem { Label("高级设置", systemImage: "slider.horizontal.3") }
@@ -569,8 +521,6 @@ struct SettingsView: View {
         .frame(width: Self.windowWidth, height: 480)   // 切换分页时保持窗口大小，长页面在页内滚动
         .tint(Theme.tint)
     }
-
-    private static var mcpPath: String { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/idm-mcp").path }
 
     private func refreshBaiduStatus() {
         guard let exe = BaiduDownloads.executable else {
@@ -619,16 +569,6 @@ struct SettingsView: View {
             .foregroundStyle(color)
             .frame(width: 32, height: 32)
             .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func toolBadge(_ name: String) -> some View {
-        Text(name)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Theme.faint, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.line))
     }
 
     private func dirRow(_ title: String, key: String, current: URL) -> some View {

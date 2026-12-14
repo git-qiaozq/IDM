@@ -859,9 +859,9 @@
 
 /* 0.22.67 UI & Cloud Drive Polish */
 "网盘直接下载" = "Cloud Drive Direct";
-"给 Agent 工具用（MCP）" = "For Agent Tools (MCP)";
+"本机 MCP 服务" = "Local MCP Server";
 "Agent 工具" = "Agent Tools";
-"让 Agent 助手帮你提交下载、查看进度、暂停和继续。仅在本机运行，不能删除任务或本地文件。" = "Let your Agent assistant submit downloads, check progress, pause, and resume. Runs locally only and cannot delete tasks or files.";
+"将配置指令粘贴给 Agent，让它把 IDM 加入现有配置。接入后可管理下载、查看进度和处理字幕。MCP 服务在本机运行，不能删除任务或本地文件。" = "Paste the setup prompt into your agent to add IDM to its existing configuration. Your agent can then manage downloads, check progress and process subtitles. The MCP server runs locally and cannot delete tasks or files.";
 "一键复制通用指令" = "Copy Universal Instruction";
 "仅复制 MCP 路径" = "Copy MCP Path Only";
 "✓ 已复制通用指令" = "✓ Instruction Copied";
@@ -878,8 +878,7 @@
 "浏览器扩展已随软件更新，去 %@ 扩展页点一下「重新加载」即可生效" = "The browser extension was updated. Open %@ Extensions and click Reload to apply it.";
 "浏览器扩展已随软件更新，去 Chrome 扩展页点 IDM 卡片右下角的刷新图标 ↻ 即可生效" = "The browser extension was updated. Open Chrome Extensions and click the reload icon ↻ on the IDM card to apply it.";
 "浏览器扩展已随软件更新，去 Edge 扩展页点 IDM 卡片上的「重新加载」即可生效" = "The browser extension was updated. Open Edge Extensions and click Reload on the IDM card to apply it.";
-"一键复制配置指令" = "Copy Setup Instruction";
-"✓ 已复制配置指令" = "✓ Instruction Copied";
+"复制配置指令" = "Copy Setup Prompt";
 "操作演示" = "Interactive Demo";
 "演示 1 · 安装扩展" = "Demo 1 · Install Extension";
 "演示 2 · 固定到工具栏" = "Demo 2 · Pin to Toolbar";
@@ -1061,8 +1060,7 @@
 "重新登录" = "Sign In Again";
 "登录账号" = "Sign In";
 "复制带提取码的分享文案即可自动识别密码并解析下载；登录完全在官方网页或官方工具内完成，不保存账号密码。" = "Copy a share link with its access code. IDM detects the code automatically. Sign in through the provider’s site or app. IDM does not save your password.";
-"配置指令" = "Setup Prompt";
-"复制这段指令发给 Agent 工具，即可按现有配置接入 IDM。" = "Send this prompt to your agent to add IDM to its existing configuration.";
+"预览配置指令" = "Preview Setup Prompt";
 "支持的工具" = "Supported Tools";
 "清理自动字幕重叠与断句" = "Remove Repeated Captions and Fix Line Breaks";
 "勾选下载字幕时自动建独立文件夹，清理滚动重复行并按标准语言代码命名（如 .en.srt / .zh-en.srt）；原字幕隐藏备份，可随时右键恢复。" = "IDM saves subtitles in a separate folder, removes repeated lines and names the files by language. Right-click to restore the original from its hidden backup.";

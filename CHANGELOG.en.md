@@ -1,5 +1,9 @@
 # What's New
 
+## 0.23.13 · 2026-12-14（开发版）
+
+- Agent Tools settings now let you copy the setup prompt directly or expand it for a preview. Supported tools are listed in columns.
+
 ## 0.23.12 · 2026-12-14（开发版）
 
 - This build checks for repeated Keychain prompts during updates and startup. Other features are unchanged.
