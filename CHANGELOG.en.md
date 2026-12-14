@@ -1,5 +1,9 @@
 # What's New
 
+## 1.0.1 · 2026-12-15（开发版）
+
+- Fixed an issue where some Quark Drive files returned a 412 server error when starting downloads.
+
 ## 1.0.0 · 2026-12-15
 
 - Select multiple tasks or all matching search results in Completed and each Library category. Before removing tasks, choose whether to move their files to the Trash.

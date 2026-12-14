@@ -343,7 +343,7 @@ enum QuarkShareAPI {
             throw CloudPanError.apiError(.quark, L("转存到临时目录未返回文件"))
         }
 
-        let dlResp = try await requestJSON(
+        let (dlResp, response) = try await requestJSONWithResponse(
             method: "POST",
             urlString: "https://drive-pc.quark.cn/1/clouddrive/file/download?pr=ucpro&fr=pc&uc_param_str=",
             cookie: cookie,
@@ -357,11 +357,7 @@ enum QuarkShareAPI {
             throw CloudPanError.apiError(.quark, dlMsg)
         }
         let dlList = dlResp["data"] as? [[String: Any]] ?? []
-        let headers = [
-            "Cookie": cookie,
-            "Referer": referer,
-            "User-Agent": pcUserAgent
-        ]
+        let downloadCookie = downloadCookie(login: cookie, response: response)
         var resolved: [CloudPanResolvedFile] = []
         for item in dlList {
             guard let fid = item["fid"] as? String,
@@ -370,7 +366,7 @@ enum QuarkShareAPI {
             let size = (item["size"] as? Int64) ?? Int64(item["size"] as? Int ?? 0)
             resolved.append(CloudPanResolvedFile(
                 name: name, size: size, downloadURL: dlURL,
-                headers: headers, relativeFolder: fidToMeta[fid]?.relativeFolder
+                headers: downloadHeaders(cookie: downloadCookie, url: dlURL), relativeFolder: fidToMeta[fid]?.relativeFolder
             ))
         }
         if resolved.isEmpty {
@@ -531,12 +527,46 @@ enum QuarkShareAPI {
         return fids.count
     }
 
+    // 直链接口会补发或刷新 __puus。内核不共享 URLSession 的 Cookie，缺少它时首个 GET 会返回 412。
+    static func downloadCookie(login: String, response: HTTPURLResponse?) -> String {
+        guard let url = response?.url, url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == "drive-pc.quark.cn",
+              let fields = response?.allHeaderFields as? [String: String],
+              let fresh = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url).last(where: {
+                  $0.name == "__puus" && [".quark.cn", "quark.cn"].contains($0.domain.lowercased()) && $0.path == "/"
+              }) else { return login }
+        var parts = login.split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        parts.removeAll { $0.hasPrefix("__puus=") }
+        if !fresh.value.isEmpty && (fresh.expiresDate ?? .distantFuture) > Date() {
+            parts.append("__puus=\(fresh.value)")
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    static func downloadHeaders(cookie: String, url: String) -> [String: String] {
+        var headers = ["Referer": referer, "User-Agent": pcUserAgent]
+        guard !cookie.isEmpty, let target = URL(string: url), target.scheme?.lowercased() == "https",
+              var host = target.host?.lowercased() else { return headers }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host == "quark.cn" || host.hasSuffix(".quark.cn") {
+            headers["Cookie"] = cookie
+        }
+        return headers
+    }
+
     private static func requestJSON(method: String, urlString: String, cookie: String, body: [String: Any]?) async throws -> [String: Any] {
+        try await requestJSONWithResponse(method: method, urlString: urlString, cookie: cookie, body: body).0
+    }
+
+    private static func requestJSONWithResponse(method: String, urlString: String, cookie: String, body: [String: Any]?) async throws -> ([String: Any], HTTPURLResponse?) {
         guard let url = URL(string: urlString) else {
             throw CloudPanError.apiError(.quark, L("请求地址无效"))
         }
         var req = URLRequest(url: url, timeoutInterval: 25)
         req.httpMethod = method
+        req.httpShouldHandleCookies = false
         req.setValue(pcUserAgent, forHTTPHeaderField: "User-Agent")
         req.setValue(referer, forHTTPHeaderField: "Referer")
         req.setValue(cookie, forHTTPHeaderField: "Cookie")
@@ -544,8 +574,8 @@ enum QuarkShareAPI {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
-        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let (data, response) = try await URLSession.shared.data(for: req)
+        return ((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:], response as? HTTPURLResponse)
     }
 }
 
