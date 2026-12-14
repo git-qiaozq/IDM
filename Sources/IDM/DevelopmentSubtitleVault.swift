@@ -50,11 +50,13 @@ struct DevelopmentSubtitleVault: SubtitleSecretVault {
         return value
     }
 
-    func read(_ account: String) throws -> String {
+    func read(_ account: String, access: SubtitleKeyAccess) throws -> String {
+        if access == .launch { _ = try SubtitleKeychainRead.unlockedDefault() }
         do { return try readCurrent(account) }
         catch Failure.missing {
-            // 只在新条目不存在时迁移。拒绝授权、钥匙串锁定等错误不能触发回退。
-            let value = try original.read(account)
+            // 旧条目迁移可能触发系统授权和写入，留给用户主动启用时处理。
+            guard access == .userInitiated else { throw Failure.missing }
+            let value = try original.read(account, access: access)
             try put(value, account: account)
             do {
                 guard try readCurrent(account) == value else { throw Failure.inaccessible }

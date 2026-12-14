@@ -1,15 +1,84 @@
 import Foundation
+import LocalAuthentication
 import Security
+
+enum SubtitleKeyAccess {
+    case launch, userInitiated
+}
 
 /// Only references belong in preferences. The test runner never opens a real user's vault.
 protocol SubtitleSecretVault {
     func put(_ value: String, account: String) throws
-    func read(_ account: String) throws -> String
+    func read(_ account: String, access: SubtitleKeyAccess) throws -> String
     func remove(_ account: String) throws
+}
+
+/// IDM 的存量条目在 macOS 文件钥匙串中。仅设置 LAContext 不能禁止其授权对话框。
+/// 同步读取限定在凭据锁内，不跨越异步调用，不改变钥匙串条目的访问权限。
+enum SubtitleKeychainRead {
+    enum Failure: Error { case interactionUnavailable }
+
+    static func requireUnlocked(_ keychain: SecKeychain) throws {
+        var status = SecKeychainStatus()
+        guard SecKeychainGetStatus(keychain, &status) == errSecSuccess,
+              status & UInt32(kSecUnlockStateStatus) != 0 else { throw Failure.interactionUnavailable }
+    }
+
+    static func unlockedDefault() throws -> SecKeychain {
+        var keychain: SecKeychain?
+        guard SecKeychainCopyDefault(&keychain) == errSecSuccess, let keychain else {
+            throw Failure.interactionUnavailable
+        }
+        try requireUnlocked(keychain)
+        return keychain
+    }
+
+    static func perform<T>(_ access: SubtitleKeyAccess, _ read: (LAContext?) throws -> T) throws -> T {
+        guard access == .launch else { return try read(nil) }
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var previous = DarwinBoolean(false)
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+            throw Failure.interactionUnavailable
+        }
+        defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+        return try read(context)
+    }
+}
+
+/// 临时签名的应用升级后代码身份会变化。记录的是哪一版已成功读取过该引用，
+/// 仅用于决定是否尝试自动恢复，实际授权始终由系统钥匙串判断。
+struct SubtitleReadReceipt {
+    let defaults: UserDefaults
+    let identity: Data?
+
+    static let currentIdentity: Data? = {
+        var code: SecCode?
+        var disk: SecStaticCode?
+        var info: CFDictionary?
+        let flags = SecCSFlags()
+        guard SecCodeCopySelf(flags, &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, flags, &disk) == errSecSuccess, let disk,
+              SecCodeCopySigningInformation(disk, flags, &info) == errSecSuccess,
+              let attributes = info as? [String: Any] else { return nil }
+        return attributes[kSecCodeInfoUnique as String] as? Data
+    }()
+
+    private func key(_ account: String) -> String { "subtitleKeyLastReader." + account }
+
+    func canRestore(_ account: String) -> Bool {
+        guard let identity, !identity.isEmpty else { return false }
+        return defaults.data(forKey: key(account)) == identity
+    }
+
+    func remember(_ account: String) { defaults.set(identity, forKey: key(account)) }
+    func forget(_ account: String) { defaults.removeObject(forKey: key(account)) }
 }
 
 private struct DeviceSubtitleVault: SubtitleSecretVault {
     enum Failure: Error { case inaccessible }
+    private let receipt = SubtitleReadReceipt(defaults: .standard, identity: SubtitleReadReceipt.currentIdentity)
     private func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "io.github.git-qiaozq.idm.subtitles",
@@ -21,20 +90,31 @@ private struct DeviceSubtitleVault: SubtitleSecretVault {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw Failure.inaccessible }
     }
-    func read(_ account: String) throws -> String {
+    func read(_ account: String, access: SubtitleKeyAccess) throws -> String {
         var item = query(account)
+        if access == .launch {
+            guard receipt.canRestore(account) else { throw Failure.inaccessible }
+            item[kSecMatchSearchList as String] = [try SubtitleKeychainRead.unlockedDefault()]
+        }
         item[kSecReturnData as String] = true
         item[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess,
+        let status = try SubtitleKeychainRead.perform(access) { context in
+            if let context { item[kSecUseAuthenticationContext as String] = context }
+            return SecItemCopyMatching(item as CFDictionary, &result)
+        }
+        guard status == errSecSuccess,
               let data = result as? Data, let value = String(data: data, encoding: .utf8), !value.isEmpty else {
+            if access == .userInitiated { receipt.forget(account) }
             throw Failure.inaccessible
         }
+        if access == .userInitiated { receipt.remember(account) }
         return value
     }
     func remove(_ account: String) throws {
         let status = SecItemDelete(query(account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.inaccessible }
+        receipt.forget(account)
     }
 }
 
@@ -231,7 +311,7 @@ final class SubtitleCredentialStore: @unchecked Sendable {
                 case .saved:
                     guard config.provider != .custom || value.customKeyEndpoint == endpoint else { throw Failure.mismatch }
                     if let ref = try reference(in: value, id: id) {
-                        secret = try vault.read(ref)
+                        secret = try vault.read(ref, access: restoring ? .launch : .userInitiated)
                     } else {
                         // Never assign an unscoped key to any service.
                         guard let legacy = value.apiKeys[id], !legacy.isEmpty else { throw Failure.mismatch }
@@ -294,7 +374,7 @@ final class SubtitleCredentialStore: @unchecked Sendable {
                 let ref = id + "." + UUID().uuidString
                 try vault.put(secret, account: ref)
                 staged = ref
-                guard try vault.read(ref) == secret else { throw Failure.mismatch }
+                guard try vault.read(ref, access: .userInitiated) == secret else { throw Failure.mismatch }
             }
             try metadata.withLock {
                 var next = try stored()

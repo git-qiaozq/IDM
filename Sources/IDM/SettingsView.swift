@@ -1020,7 +1020,7 @@ struct SubtitleServiceKeyPanel: View {
         case .enabled, .local:
             if state == .enabled {
                 lines.append(config.canUseSavedKey && !config.isLegacyKey
-                    ? L("重启 IDM 后会自动启用当前服务在钥匙串中保存的密钥。临时密钥仅本次有效。")
+                    ? L("启动时会自动启用可直接读取的已存密钥。临时密钥仅本次有效。")
                     : L("临时密钥仅本次有效，退出 IDM 后失效。"))
             }
             if blankModel {
@@ -1031,7 +1031,7 @@ struct SubtitleServiceKeyPanel: View {
                     : L("测试会获取模型列表并发送短请求，可能计费，不会切换模型。"))
             }
         case .remembered:
-            if !config.isLegacyKey { lines.append(L("启动 IDM 时会自动启用当前服务的已存密钥。macOS 可能请求钥匙串授权。")) }
+            if !config.isLegacyKey { lines.append(L("启动时会尝试自动启用已存密钥。若需要授权，请点「启用已存密钥」。")) }
         case .empty:
             if !config.hasStoredKey { lines.append(L("不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。")) }
         case .invalid, .hidden: break

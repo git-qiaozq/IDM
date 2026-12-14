@@ -6,6 +6,7 @@ struct StageOneReliabilityTests {
     private final class FakeVault: SubtitleSecretVault {
         var secrets = [String: String]()
         var reads = [String]()
+        var accesses = [SubtitleKeyAccess]()
         var writes = [String]()
         var removals = [String]()
         var calls: Int { reads.count + writes.count + removals.count }
@@ -18,8 +19,9 @@ struct StageOneReliabilityTests {
             if denyWrite { throw CocoaError(.fileWriteNoPermission) }
             secrets[account] = value
         }
-        func read(_ account: String) throws -> String {
+        func read(_ account: String, access: SubtitleKeyAccess) throws -> String {
             reads.append(account)
+            accesses.append(access)
             guard !denyRead, let value = secrets[account] else { throw CocoaError(.fileReadNoPermission) }
             return badRead ? "wrong" : value
         }
@@ -324,6 +326,7 @@ struct StageOneReliabilityTests {
         #expect(active.isConfiguredForAI && active.sessionTokens.count == 1)
         #expect(active.forServiceRequest(using: reopened)?.effectiveAPIKey == "saved")
         #expect(vault.reads.count == count + 1 && vault.reads.last == active.secureKeyRefs?["deepseek"])
+        #expect(vault.accesses.last == .launch)
         #expect(defaults.data(forKey: SubtitleCredentialStore.key) == before)
         reopened.skip(active)
         #expect(!reopened.restoreAtLaunch() && !reopened.load().isConfiguredForAI)
@@ -376,6 +379,7 @@ struct StageOneReliabilityTests {
         vault.denyRead = true
         #expect(!reopened.restoreAtLaunch())
         #expect(!reopened.restoreAtLaunch())
+        #expect(vault.accesses == [.userInitiated, .launch])
         #expect(reopened.hasWarning(for: saved))
         DispatchQueue.concurrentPerform(iterations: 12) { _ in
             precondition(reopened.load().forServiceRequest(using: reopened) == nil)
@@ -386,6 +390,7 @@ struct StageOneReliabilityTests {
         #expect(restarted.load().forServiceRequest(using: restarted) == nil && vault.calls == 3)
         vault.denyRead = false
         #expect(reopened.use(saved, source: .saved))
+        #expect(vault.accesses == [.userInitiated, .launch, .userInitiated])
         #expect(!reopened.hasWarning(for: saved))
         let active = reopened.load()
         for _ in 0..<12 {

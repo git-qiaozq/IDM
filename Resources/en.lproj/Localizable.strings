@@ -1395,9 +1395,9 @@
 "停用后会清除临时密钥，本机接口仍可无密钥使用。" = "The temporary key will be cleared. The local endpoint can still be used without a key.";
 "仅暂停本次打开期间该服务的新翻译，不影响下载和原字幕，已发送的请求无法撤回。" = "Pause new translations for this service in this session only. Downloads and original subtitles are unaffected. Requests already sent cannot be recalled.";
 "暂停不删除已存密钥，可重新启用；临时密钥会清除，恢复需重填。" = "Saved keys stay on this Mac and can be enabled again. Temporary keys are cleared and must be entered again.";
-"启动 IDM 时会自动启用当前服务的已存密钥。macOS 可能请求钥匙串授权。" = "IDM automatically enables the selected service’s saved key at launch. macOS may ask for Keychain access.";
+"启动时会尝试自动启用已存密钥。若需要授权，请点「启用已存密钥」。" = "IDM tries to use your saved key at launch. If authorization is needed, click Use Saved Key.";
 "不设置也能下载视频和原字幕。默认仅本次使用，退出后失效。" = "You can still download videos and original subtitles. By default, keys are cleared when you quit.";
-"重启 IDM 后会自动启用当前服务在钥匙串中保存的密钥。临时密钥仅本次有效。" = "IDM automatically uses the selected service’s saved Keychain key on restart. Temporary keys last for this session only.";
+"启动时会自动启用可直接读取的已存密钥。临时密钥仅本次有效。" = "IDM automatically uses saved keys that are accessible at launch. Temporary keys last for this session only.";
 "临时密钥仅本次有效，退出 IDM 后失效。" = "Temporary keys expire when you quit IDM.";
 "填写模型名称，或点「获取模型」向此服务请求列表。" = "Enter a model name or choose Get Models to request the list from this service.";
 "测试时会向本机接口发送一条短请求，不会更换模型。" = "Testing sends a short request to your local endpoint. It does not change your model.";
