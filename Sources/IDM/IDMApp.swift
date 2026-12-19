@@ -223,13 +223,10 @@ struct MenuBarLabel: View {
     @ObservedObject var store: DownloadStore
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        // 图标常在；有速度时跟在图标右边
-        let speed = store.totalSpeed
-        HStack(spacing: 4) {
-            Image(nsImage: BrandGlyph.image(height: 18))  // 15 点太细（10-29 用户：跟闪电说并排显得虚）
-            if speed > 0 { Text(speed.speedText).monospacedDigit() }
-        }
-        .onAppear { store.openMainWindow = { openWindow(id: "main") } }
+        let text = MenuBarSpeed.labelText(for: store.items, totalSpeed: store.totalSpeed)
+        Image(nsImage: MenuBarSpeed.statusImage(speedText: text))
+            .accessibilityLabel(text.map { "IDM \($0)" } ?? "IDM")
+            .onAppear { store.openMainWindow = { openWindow(id: "main") } }
     }
 }
 
