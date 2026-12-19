@@ -53,9 +53,12 @@ struct IDMApp: App {
 
         Window(L("浏览器扩展"), id: "browser") {
             BrowserSetupView(token: store.engineToken)
-                .frame(width: SettingsView.windowWidth, height: 640)
+                // BrowserSetupView 自带滚动视图，窗口只需允许纵向调整。
+                .frame(width: SettingsView.windowWidth)
+                .frame(minHeight: 420, idealHeight: 640)
         }
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: SettingsView.windowWidth, height: 640)
 
         Window(L("登录 PikPak"), id: "pikpak-login") {
             PikPakLoginWindow()
