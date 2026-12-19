@@ -43,6 +43,8 @@ struct Item: Identifiable, Equatable {
     var subtitleNotice: String?
     var subtitleResultStatus: SubtitlePolisher.ProcessingResult.Status? = nil
     var videoStage: VideoJob.Stage?  // 视频站任务下载中处在哪一步
+    var mediaItemIndex: Int? = nil
+    var mediaItemCount: Int? = nil
     var isLive = false           // 直播流录制任务（无总大小与自动完成终点）
     var waitingLastPiece = false // 离完成只差一点、速度归零在干等（末块常和没选中的小文件共用，或源很慢）
     var thunderHasOriginal = false
@@ -565,35 +567,78 @@ final class DownloadStore: ObservableObject {
     private var localProcessingByPath: [String: Item.LocalProcessing] = [:]
     private var manualSubtitleTasks: [String: Task<Void, Never>] = [:]
 
-    func burnHardSubtitles(for videoURL: URL) {
-        let key = videoURL.path
-        guard burningSubtitlePaths.insert(key).inserted else { return }
-        guard Thumbnails.ffmpeg != nil else {
-            burningSubtitlePaths.remove(key)
-            showNotice(L("未找到视频处理组件，无法导出带字幕视频"), kind: .warning)
-            return
+    struct SubtitleExportRuntime {
+        var hasFFmpeg: @MainActor () -> Bool = { Thumbnails.ffmpeg != nil }
+        var prepareFFmpeg: @MainActor () async -> Void = { _ = await MediaRuntime.ensureFFmpeg() }
+        var render: @Sendable (URL, @escaping @Sendable (Double) -> Void) -> URL? = { url, progress in
+            SubtitlePolisher.burnHardSubtitles(videoURL: url, progress: progress)
         }
-        // 原地留在「已完成」原视频卡片上显示导出进度，不跳去「正在下载」，也不新建重复卡片。
-        localProcessingByPath[key] = Item.LocalProcessing(label: L("正在导出带字幕视频"), detail: nil, progress: 0.05)
+    }
+
+    @discardableResult
+    func burnHardSubtitles(for videoURL: URL, runtime: SubtitleExportRuntime = .init()) -> Task<Void, Never>? {
+        let key = videoURL.path
+        guard burningSubtitlePaths.insert(key).inserted else { return nil }
+        guard FileManager.default.isReadableFile(atPath: key),
+              SubtitlePolisher.preferredBurnSubtitle(for: videoURL) != nil else {
+            burningSubtitlePaths.remove(key)
+            noticeAction = nil
+            showNotice(L("找不到原视频或同目录的字幕文件，无法导出。"), kind: .warning)
+            return nil
+        }
+
+        let needsFFmpeg = !runtime.hasFFmpeg()
+        let preparing = L("正在补齐视频处理组件…")
+        let exporting = L("正在导出带字幕视频")
+        let firstLabel = needsFFmpeg ? preparing : exporting
+        localProcessingByPath[key] = Item.LocalProcessing(label: firstLabel, detail: nil, progress: needsFFmpeg ? 0 : 0.05)
         rebuild()
         noticeAction = nil
-        showNotice(L("正在导出带字幕视频"), kind: .progress)
+        showNotice(firstLabel, kind: .progress)
 
         let onProgress: @Sendable (Double) -> Void = { [weak self] pct in
             Task { @MainActor in
                 guard let self, self.burningSubtitlePaths.contains(key) else { return }
-                self.localProcessingByPath[key] = Item.LocalProcessing(label: L("正在导出带字幕视频"), detail: nil, progress: pct)
+                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: pct)
                 self.rebuild()
             }
         }
-        Task { [weak self] in
-            let output = await Task.detached(priority: .userInitiated) {
-                SubtitlePolisher.burnHardSubtitles(videoURL: videoURL, progress: onProgress)
-            }.value
+        return Task { [weak self] in
             guard let self else { return }
-            self.burningSubtitlePaths.remove(key)
-            self.localProcessingByPath.removeValue(forKey: key)
-            self.rebuild()
+            defer {
+                self.burningSubtitlePaths.remove(key)
+                self.localProcessingByPath.removeValue(forKey: key)
+                self.rebuild()
+            }
+
+            if needsFFmpeg {
+                await runtime.prepareFFmpeg()
+                guard !Task.isCancelled else { return }
+                // 字幕压制只需要 FFmpeg；即使一并补齐的 ffprobe 失败，也不挡住这个操作。
+                guard runtime.hasFFmpeg() else {
+                    let message = L("视频处理组件补齐失败，未导出。可前往设置重试。")
+                    self.noticeAction = NoticeAction(title: L("打开下载设置"), forText: message, run: {
+                        SettingsNavigation.shared.open(.download)
+                    })
+                    self.showNotice(message, kind: .warning)
+                    return
+                }
+                guard FileManager.default.isReadableFile(atPath: key),
+                      SubtitlePolisher.preferredBurnSubtitle(for: videoURL) != nil else {
+                    self.noticeAction = nil
+                    self.showNotice(L("找不到原视频或同目录的字幕文件，无法导出。"), kind: .warning)
+                    return
+                }
+                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: 0.05)
+                self.rebuild()
+                self.noticeAction = nil
+                self.showNotice(exporting, kind: .progress)
+            }
+
+            let render = runtime.render
+            let output = await Task.detached(priority: .userInitiated) {
+                render(videoURL, onProgress)
+            }.value
             if let output {
                 let msg = String(localized: "已导出带字幕视频：\(output.lastPathComponent)")
                 self.noticeAction = NoticeAction(title: L("在访达中显示"), forText: msg, run: {
@@ -4139,6 +4184,7 @@ final class DownloadStore: ObservableObject {
                     status: status, downloaded: j.downloaded, total: j.total, speed: j.speed,
                     file: j.filePath.map { URL(fileURLWithPath: $0) }, createdAt: j.createdAt, thumbRemote: j.thumbnailURL,
                     linkKey: videoLinkKey, subtitleNotice: j.subtitleNotice.map(SubtitleExportCaution.compactDisplay), subtitleResultStatus: j.subtitleResultStatus, videoStage: j.state == .running ? (j.stage ?? .preparing) : nil,
+                    mediaItemIndex: j.mediaItemIndex, mediaItemCount: j.mediaItemCount,
                     isLive: j.isLive == true, progressOverride: j.progress, estimatedTotal: j.estimatedTotal)
         if j.state == .failed { it.failureContext = j.failureContext }
         if j.state == .done, j.subtitleProcessing == true {

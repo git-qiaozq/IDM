@@ -16,6 +16,14 @@ enum VideoSmartNamer {
         return postPlatformHosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    static func isXPost(_ rawURL: String) -> Bool {
+        guard let url = URL(string: rawURL), let host = url.host?.lowercased(),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              ["x.com", "twitter.com"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return false }
+        return url.path.range(of: #"^/(?:[A-Za-z0-9_]+/status|i/web/status)/[0-9]+(?:/video/[0-9]+)?/?$"#,
+                              options: .regularExpression) != nil
+    }
+
     /// 拆出「作者」与「正文」（适配 yt-dlp 对 X/社媒输出的 `Author - body` 或 `Author：body`）。
     static func splitAuthorAndBody(_ rawTitle: String) -> (author: String?, body: String) {
         let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)

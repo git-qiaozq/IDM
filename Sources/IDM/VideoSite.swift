@@ -160,6 +160,9 @@ struct VideoJob: Codable, Identifiable {
     var stage: Stage?              // 下载中处在哪一步，界面据此显示（旧记录没有）
 
     var failureContext: Diagnostics.Context?
+    var mediaItemIndex: Int?
+    var mediaItemCount: Int?
+
     enum State: String, Codable { case running, paused, done, failed }
     /// 解析网页 → 下视频 → 下音频 → 合并（或只下音频 → 转换）→ 翻译字幕。解析、合并、翻译时没有字节进度，界面不能停在 0
     enum Stage: String, Codable {
@@ -988,6 +991,7 @@ final class VideoSiteRunner: @unchecked Sendable {
                                update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
         let progress = [
             "--progress", "--concurrent-fragments", String(JobState.concurrentFragments),
+            "--print", "before_dl:SDITEM %(playlist_index)s %(playlist_count)s",
             "--print", "before_dl:SDTITLE %(title)s",
             "--print", "before_dl:SDMEDIAID %(id)s",
             "--print", "before_dl:SDUPLOADER %(uploader,channel).220j",
@@ -1010,6 +1014,19 @@ final class VideoSiteRunner: @unchecked Sendable {
             finalizeStoppedLiveRecording(state: state)
         }
         var finished = state.finish(ok: result.code == 0 || stoppedToSave)
+        if finished.state == .done && (VideoSmartNamer.isXPost(finished.url) || finished.site == "Instagram"),
+           state.allCompletedFilePaths.count > 1 {
+            guard lock.withLock({ transfers[id]?.cancelled == false }) else { throw CancellationError() }
+            if let grouped = Self.bundlePostFiles(state.allCompletedFilePaths, title: finished.title, root: rootDir) {
+                finished.filePath = grouped.folder.path
+                finished.title = grouped.folder.lastPathComponent
+                finished.total = grouped.size
+                finished.downloaded = grouped.size
+                finished.mediaItemIndex = nil
+            }
+            update(finished)
+            return true
+        }
         if finished.state == .done, finished.options?.audioOnly != true, let path = finished.filePath {
             ensureMacCompatibleMP4(video: URL(fileURLWithPath: path), id: id, state: state, finished: finished, update: update)
             if let size = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
@@ -1218,6 +1235,54 @@ final class VideoSiteRunner: @unchecked Sendable {
             }
         }
         return true
+    }
+
+    static func bundlePostFiles(_ paths: [String], title: String, root: URL) -> (folder: URL, size: Int64)? {
+        let fm = FileManager.default
+        let root = root.resolvingSymlinksInPath()
+        let scopedPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        let urls = Array(Set(paths)).sorted().map { URL(fileURLWithPath: $0) }
+        guard urls.count > 1 else { return nil }
+        var size: Int64 = 0
+        for url in urls {
+            guard url.resolvingSymlinksInPath().path.hasPrefix(scopedPrefix),
+                  let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  v.isRegularFile == true, v.isSymbolicLink == false,
+                  let count = v.fileSize, count > 0, size <= Int64.max - Int64(count) else { return nil }
+            size += Int64(count)
+        }
+        let clean = title.replacingOccurrences(of: #"[/\\:*?"<>|\p{Cc}]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var stem = clean.isEmpty || clean.hasPrefix(".") ? "多视频合集" : String(clean.prefix(100))
+        while stem.utf8.count > 160 { stem.removeLast() }
+        for suffix in 1...100 {
+            let folder = root.appendingPathComponent(suffix == 1 ? stem : "\(stem) (\(suffix))", isDirectory: true)
+            guard (try? fm.createDirectory(at: folder, withIntermediateDirectories: false)) != nil else {
+                if fm.fileExists(atPath: folder.path) { continue }
+                return nil
+            }
+            var moved: [(URL, URL)] = []
+            do {
+                for file in urls {
+                    let name = file.lastPathComponent
+                    let base = file.deletingPathExtension().lastPathComponent
+                    var destination = folder.appendingPathComponent(name)
+                    var serial = 2
+                    while fm.fileExists(atPath: destination.path) {
+                        destination = folder.appendingPathComponent("\(base) (\(serial)).\(file.pathExtension)")
+                        serial += 1
+                    }
+                    try fm.moveItem(at: file, to: destination)
+                    moved.append((file, destination))
+                }
+                return (folder, size)
+            } catch {
+                for (original, movedFile) in moved.reversed() { try? fm.moveItem(at: movedFile, to: original) }
+                if (try? fm.contentsOfDirectory(atPath: folder.path).isEmpty) == true { try? fm.removeItem(at: folder) }
+                return nil
+            }
+        }
+        return nil
     }
 
     /// 兜底检查：若平台确实只提供了 VP9 / AV1 并被封装进 MP4，用 Mac 硬件编码转为标准 H.264 MP4，保证访达出缩略图、QuickTime 直接播。
@@ -1535,11 +1600,13 @@ final class JobState: @unchecked Sendable {
     private var restriction: VideoRestriction?
     private var challengeFailed = false
     private var plannedFilePath: String?
+    private var completedFilePaths: [String] = []
     private var postDescription: String?
     private var uploader: String?
     private let lock = NSLock()
 
     var currentFilePath: String? { lock.withLock { job.filePath } }
+    var allCompletedFilePaths: [String] { lock.withLock { completedFilePaths } }
     var plannedDestination: String? { lock.withLock { plannedFilePath } }
     var xPostDescription: String? { lock.withLock { postDescription } }
     var mediaUploader: String? { lock.withLock { uploader } }
@@ -1574,7 +1641,15 @@ final class JobState: @unchecked Sendable {
 
     func apply(_ line: String) -> VideoJob? {
         lock.withLock {
-            if line.hasPrefix("SDTITLE ") {
+            if line.hasPrefix("SDITEM ") {
+                let fields = line.dropFirst(7).split(separator: " ")
+                if (VideoSmartNamer.isXPost(job.url) || job.site == "Instagram"),
+                   fields.count == 2, let idx = Int(fields[0]), let total = Int(fields[1]),
+                   total > 1, (1...total).contains(idx) {
+                    job.mediaItemIndex = idx
+                    job.mediaItemCount = total
+                }
+            } else if line.hasPrefix("SDTITLE ") {
                 let raw = String(line.dropFirst(8))
                 if job.site == "Facebook" {
                     facebookRawTitle = raw
@@ -1616,7 +1691,11 @@ final class JobState: @unchecked Sendable {
                 let dest = String(line.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !dest.isEmpty && dest != "NA" { plannedFilePath = dest }
             }
-            else if line.hasPrefix("SDFILE ") { job.filePath = String(line.dropFirst(7)) }
+            else if line.hasPrefix("SDFILE ") {
+                let path = String(line.dropFirst(7))
+                job.filePath = path
+                if !path.isEmpty, !completedFilePaths.contains(path) { completedFilePaths.append(path) }
+            }
             else if line.hasPrefix("SDFMT ") {
                 resetMediaProgress()
                 parts = max(1, line.dropFirst(6).split(separator: "+").count)
@@ -1696,18 +1775,25 @@ final class JobState: @unchecked Sendable {
                 } else {
                     partProgress = 0
                 }
-                let rawProgress: Double
+                let entryProgress: Double
                 if finishedParts >= parts {
-                    rawProgress = 0.99
+                    entryProgress = 0.99
                 } else if job.total > 0 {
-                    rawProgress = Double(job.downloaded) / Double(job.total)
+                    entryProgress = Double(job.downloaded) / Double(job.total)
                 } else if let estimate = job.estimatedTotal, parts > 1 || partProgress == 0 {
                     // 单轨优先使用实际分片进度。分轨按合计字节计算，避免视频下完就显示 100%。
-                    rawProgress = Double(job.downloaded) / Double(estimate)
+                    entryProgress = Double(job.downloaded) / Double(estimate)
                 } else if parts > 1 && partProgress > 0 {
-                    rawProgress = finishedParts == 0 ? partProgress * 0.90 : 0.90 + partProgress * 0.09
+                    entryProgress = finishedParts == 0 ? partProgress * 0.90 : 0.90 + partProgress * 0.09
                 } else {
-                    rawProgress = partProgress
+                    entryProgress = partProgress
+                }
+                let rawProgress: Double
+                if let idx = job.mediaItemIndex, let count = job.mediaItemCount, count > 1, idx >= 1 {
+                    let overall = (Double(idx - 1) + entryProgress) / Double(count)
+                    rawProgress = min(0.99, overall)
+                } else {
+                    rawProgress = entryProgress
                 }
                 // 估算会随分片大小变化，只有成品通过检查后才能显示 100%。
                 maxProgress = min(0.99, max(maxProgress, rawProgress))
@@ -1772,11 +1858,15 @@ final class JobState: @unchecked Sendable {
         currentEstimate = 0
         metadataEstimate = 0
         job.estimatedTotal = nil
-        maxProgress = 0
+        if let idx = job.mediaItemIndex, let count = job.mediaItemCount, count > 1, idx > 1 {
+            maxProgress = max(maxProgress, Double(idx - 1) / Double(count))
+        } else {
+            maxProgress = 0
+        }
         job.downloaded = 0
         job.total = 0
         job.speed = 0
-        job.progress = nil
+        job.progress = maxProgress > 0 ? maxProgress : nil
         job.filePath = nil
         job.stage = .preparing
         lastEmit = .distantPast

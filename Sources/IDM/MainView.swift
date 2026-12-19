@@ -1462,6 +1462,10 @@ struct TaskRow: View {
         }
     }
     private var secondary: String {
+        if let index = item.mediaItemIndex, let count = item.mediaItemCount, count > 1, item.status == .running {
+            let part = String(format: L("第 %d / %d 段"), index, count)
+            return item.videoDownloadPercent.map { part + " · " + $0 } ?? part
+        }
         if let percent = item.videoDownloadPercent { return percent }
         return switch item.status {
         case .running where item.cloudProgress == 100: L("正在准备取回本机")

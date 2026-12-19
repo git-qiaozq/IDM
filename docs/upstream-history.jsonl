@@ -11,3 +11,4 @@
 {"date": "2026-12-19", "source": "71c54f2e4241b479b96ce1b28560bbb8d3047ff1", "status": "partial", "reason": "仅移植推特轮播视频可见区域定位", "title": "修复主窗口唤起、钥匙串重装弹窗、失败按钮样式与 X 悬浮定位"}
 {"date": "2026-12-19", "source": "f23fac5e495a10cf65accfee2239e0f00a061ab4", "status": "partial", "reason": "瞬时网络断流时沿用自定义代理切换到IPv4重试一次并补充诊断", "title": "增强 TLS 断流与代理中断的 IPv4 自动重试和诊断归类"}
 {"date": "2026-12-19", "source": "442cb9e41578f094b1935e3c751ec5e9a6c352b2", "status": "partial", "reason": "新任务不再沿用上次仅音频选项", "title": "新建视频任务不再记住仅音频为默认项"}
+{"date": "2026-12-19", "source": "793b23d2f38325ca02632a90ee5154c54b725271", "status": "partial", "reason": "多视频合集、专名校对及导出时自动补齐组件", "title": "发布 1.0.7：优化多视频下载、回收站与字幕导出"}
