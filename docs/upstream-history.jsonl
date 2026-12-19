@@ -17,3 +17,4 @@
 {"date": "2026-12-19", "source": "9fc03f984f49f169dcd4c6e366815ed31a124053", "status": "partial", "reason": "多视频下载按序号防止重名", "title": "修复 X 与 Instagram 多视频重名漏下问题并补齐 X 悬停按钮与扩展开关"}
 {"date": "2026-12-19", "source": "d24c1b318100088f1416d9160d46f71e1b27aedd", "status": "partial", "reason": "为合集内的视频应用智能命名", "title": "修复 X 与 Instagram 多视频合集未应用智能命名并加固 X 悬停判断"}
 {"date": "2026-12-19", "source": "4779f92b1605d4443cb975022bf49882c5f002d4", "status": "partial", "reason": "新增豆瓣预告片定位和封面，保留第一批油管预览修复", "title": "修复 YouTube 首页预览下载与豆瓣预告片体验"}
+{"date": "2026-12-19", "source": "06195fd25e6a93a91e0acb9aa22a18c7431d7868", "status": "partial", "reason": "按豆瓣预告片编号去重，不引入油管登录态同步", "title": "新增 YouTube 可选登录态重试并修复豆瓣预告片去重"}
