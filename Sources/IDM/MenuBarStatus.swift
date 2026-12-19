@@ -83,3 +83,36 @@ enum MenuBarSpeed {
         return image
     }
 }
+
+enum MenuBarMenu {
+    static let maxTitleLength = 22
+
+    static func tasks(_ items: [Item]) -> [Item] {
+        var live = [Item](), idle = [Item]()
+        for item in items {
+            switch item.status {
+            case .paused, .failed: idle.append(item)
+            case .done: continue
+            default: live.append(item)
+            }
+        }
+        return live + idle
+    }
+
+    static func title(for item: Item) -> String {
+        if case .failed = item.status { return taskRow(title: item.title, tag: L("失败")) }
+        if item.status == .paused { return taskRow(title: item.title, tag: L("已暂停")) }
+        return taskRow(title: item.title, progress: item.progress)
+    }
+
+    static func taskRow(title: String, tag: String? = nil, progress: Double? = nil) -> String {
+        let clean = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let short = clean.count > maxTitleLength ? String(clean.prefix(maxTitleLength - 1)) + "…" : clean
+        var parts = [String]()
+        if let tag { parts.append(tag) }
+        if let progress, progress.isFinite {
+            parts.append("\(Int(min(1, max(0, progress)) * 100))%")
+        }
+        return parts.isEmpty ? short : short + "  " + parts.joined(separator: " ")
+    }
+}

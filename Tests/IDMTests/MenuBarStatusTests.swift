@@ -38,4 +38,24 @@ struct MenuBarStatusTests {
         #expect(MenuBarSpeed.labelText(for: [makeItem(.waiting)], totalSpeed: 0) == "0 KB/s")
         #expect(MenuBarSpeed.labelText(for: [makeItem(.running)], totalSpeed: 12_400_000) == "12.4 MB/s")
     }
+
+    @MainActor @Test func menuBarTaskRowClampsLongTitlesAndProgress() {
+        #expect(MenuBarMenu.taskRow(title: "短片.mp4", progress: 0.42) == "短片.mp4  42%")
+        let longTitle = "Very.Long.Movie.Title.2026.2160p.WEB-DL.H265.mkv"
+        let formatted = MenuBarMenu.taskRow(title: longTitle, progress: 0.875)
+        #expect(formatted.hasSuffix("…  87%"))
+        #expect(formatted.count <= MenuBarMenu.maxTitleLength + 6)
+        #expect(MenuBarMenu.taskRow(title: "line1\n  line2", progress: 1.5) == "line1 line2  100%")
+    }
+
+    @Test func currentWorkPrecedesPausedAndFailedRows() {
+        let paused = makeItem(.paused)
+        let failed = makeItem(.failed("example"))
+        let running = makeItem(.running)
+        #expect(MenuBarMenu.tasks([paused, failed, makeItem(.done), running]).map(\.id)
+            == [running.id, paused.id, failed.id])
+        #expect(MenuBarMenu.title(for: paused).hasSuffix(L("已暂停")))
+        #expect(MenuBarMenu.title(for: failed).hasSuffix(L("失败")))
+        #expect(MenuBarMenu.taskRow(title: "Task", progress: .nan) == "Task")
+    }
 }

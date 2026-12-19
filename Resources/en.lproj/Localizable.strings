@@ -1446,3 +1446,5 @@
 "双击在访达中显示（支持 ⌘ / Shift 多选）" = "Double-click to show in Finder (⌘ / Shift for multiple selections)";
 "双击打开（支持 ⌘ / Shift 多选）" = "Double-click to open (⌘ / Shift for multiple selections)";
 "暂未查到字幕信息，下载时会再尝试。" = "Subtitle information is unavailable for now. IDM will check again when you download.";
+"没有进行中的任务" = "No active tasks";
+"还有 %lld 项任务…" = "%lld more tasks…";

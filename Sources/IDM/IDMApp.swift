@@ -233,10 +233,13 @@ struct MenuBarLabel: View {
 struct MenuBarContent: View {
     @ObservedObject var store: DownloadStore
     var body: some View {
-        let active = store.items.filter(\.isActive)
-        if active.isEmpty { Text("没有进行中的下载") }
-        ForEach(active.prefix(6)) { i in
-            Text("\(i.title)　\(Int(i.progress * 100))%")
+        let tasks = MenuBarMenu.tasks(store.items)
+        if tasks.isEmpty { Text(L("没有进行中的任务")) }
+        ForEach(tasks.prefix(6)) { item in
+            Button(MenuBarMenu.title(for: item)) { store.focus(item.id) }
+        }
+        if tasks.count > 6 {
+            Text(String(format: L("还有 %lld 项任务…"), Int64(tasks.count - 6)))
         }
         Divider()
         Button("打开 IDM") { store.showMainWindow() }
