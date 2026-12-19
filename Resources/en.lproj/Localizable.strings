@@ -1445,3 +1445,4 @@
 "按网页当前清晰度下载；如需更高画质，请先在播放器切换后再点下载。" = "Downloads at the player's current quality. Switch quality in the player first for higher resolution.";
 "双击在访达中显示（支持 ⌘ / Shift 多选）" = "Double-click to show in Finder (⌘ / Shift for multiple selections)";
 "双击打开（支持 ⌘ / Shift 多选）" = "Double-click to open (⌘ / Shift for multiple selections)";
+"暂未查到字幕信息，下载时会再尝试。" = "Subtitle information is unavailable for now. IDM will check again when you download.";

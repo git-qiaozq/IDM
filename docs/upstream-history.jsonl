@@ -27,3 +27,4 @@
 {"date": "2026-12-19", "source": "23a213a19bf84b94c53fae320800e65a33076b21", "status": "partial", "reason": "扩展扫描第三方页面内嵌视频", "title": "扩展扫描本页支持识别第三方网页内嵌 Vimeo 与 YouTube 视频"}
 {"date": "2026-12-19", "source": "eedb8ece54c9d3cfcd36c9aaf626c134400e41d1", "status": "partial", "reason": "支持内嵌视频播放器悬浮下载并保留本地全局侦测设置", "title": "支持第三方网页内嵌 Vimeo 与 YouTube 播放器显示下载角标"}
 {"date": "2026-12-20", "source": "793b23d2f38325ca02632a90ee5154c54b725271", "status": "partial", "reason": "补充压缩包及脚本在访达中定位的规则，保留原有完成页选择与多视频处理", "title": "发布 1.0.7：优化多视频下载、回收站与字幕导出"}
+{"date": "2026-12-20", "source": "14020b1f97971c5cf038a77446739d9d91e05081", "status": "partial", "reason": "补充油管标题预览和字幕二次检测，保留自定义代理、网盘断点和字幕归档", "title": "发布 1.0.12：下载暂停、网盘续传与字幕体验"}

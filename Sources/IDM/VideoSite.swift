@@ -715,28 +715,12 @@ final class VideoSiteRunner: @unchecked Sendable {
         return nil
     }
 
-    private static func checkYouTubeSubtitlesFast(videoID: String) async -> Bool? {
-        guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)&hl=en") else { return nil }
-        let cfg = LocalProxy.configuration(for: url)
-        cfg.timeoutIntervalForRequest = 4
-        cfg.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: cfg)
-        defer { session.finishTasksAndInvalidate() }
-        var req = URLRequest(url: url)
-        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
-        req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-        guard let (data, resp) = try? await session.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
-        return youtubeHTMLHasCaptionTracks(html)
-    }
-
     private actor SubtitleProbeCache {
         static let shared = SubtitleProbeCache()
         private var cached: [String: (value: Bool, expiresAt: Date)] = [:]
         private var inFlight: [String: Task<Bool?, Never>] = [:]
 
-        func resolve(url: String, probe: @escaping @Sendable () async -> Bool?) async -> Bool? {
+        func resolve(url: String, cacheMisses: Bool, probe: @escaping @Sendable () async -> Bool?) async -> Bool? {
             let now = Date()
             if let hit = cached[url], hit.expiresAt > now { return hit.value }
             if let existing = inFlight[url] { return await existing.value }
@@ -744,8 +728,8 @@ final class VideoSiteRunner: @unchecked Sendable {
             inFlight[url] = task
             let value = await task.value
             inFlight[url] = nil
-            if let value {
-                if cached.count > 64 { cached.removeAll() }
+            if let value, value || cacheMisses {
+                if cached.count >= 64 { cached.removeAll() }
                 cached[url] = (value, Date().addingTimeInterval(300))
             }
             return value
@@ -760,14 +744,16 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
     }
 
-    func checkSubtitles(for originalURL: String, headers: [String: String], acceptAdditionalLanguages: Bool = false) async -> Bool? {
-        let url = YouTubeVideoLink(originalURL)?.downloadInput ?? originalURL
+    func checkSubtitles(for originalURL: String, headers: [String: String], acceptAdditionalLanguages: Bool = false,
+                        youtubePreview: YouTubePreview = .shared) async -> Bool? {
+        let video = YouTubeVideoLink(originalURL)
+        let url = video?.downloadInput ?? originalURL
         guard Self.mayHaveDownloadableSubtitles(url) else { return false }
-        return await SubtitleProbeCache.shared.resolve(url: acceptAdditionalLanguages && !Self.isYouTube(url) ? "single-subtitles|" + url : url) {
-            if let videoID = Self.youtubeVideoID(url),
-               let fast = await Self.checkYouTubeSubtitlesFast(videoID: videoID) {
-                return fast
-            }
+        let youtube = Self.isYouTube(url)
+        let key = acceptAdditionalLanguages && !youtube ? "single-subtitles|" + url : url
+        return await SubtitleProbeCache.shared.resolve(url: key, cacheMisses: !youtube) {
+            // 匿名播放页的字幕列表有时不完整。只采信肯定结果，其余交给下载组件复核。
+            if let video, await youtubePreview.page(for: video).hasCaptions { return true }
             return await self.checkSubtitlesWithYtDlp(for: url, headers: headers, acceptAdditionalLanguages: acceptAdditionalLanguages)
         }
     }

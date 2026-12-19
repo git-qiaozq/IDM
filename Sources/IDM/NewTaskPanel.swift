@@ -151,6 +151,8 @@ final class NewTaskModel: ObservableObject {
         let raw = DownloadStore.displayName(links[0])
         if links.count == 1, kind == .videoSite, VideoSiteRunner.siteName(links[0]) == "Facebook" {
             title = VideoSmartNamer.facebookTitle(raw: name ?? "", url: links[0])
+        } else if links.count == 1, kind == .videoSite, YouTubeVideoLink(links[0]) != nil {
+            title = YouTubePreview.meaningfulTitle(name) ?? L("YouTube 视频")
         } else {
             title = links.count > 1 ? "" : (name ?? (kind == .magnet || kind == .torrentFile ? PrettyTitle.clean(raw) : raw))
         }
@@ -215,6 +217,13 @@ final class NewTaskModel: ObservableObject {
             if resolvedSize > 0 { size = resolvedSize }
             if nameFromBrowser == nil, let n = r.files.first?.name, !n.isEmpty { title = n }
         }
+    }
+
+    func checkVideoTitle(using preview: YouTubePreview = .shared) async {
+        guard single, kind == .videoSite, let video = YouTubeVideoLink(links[0]),
+              title == L("YouTube 视频") else { return }
+        let fetched = await preview.title(for: video)
+        if !Task.isCancelled, title == L("YouTube 视频"), let fetched { title = fetched }
     }
 
     func checkSubtitleAvailability() async {
@@ -336,6 +345,7 @@ struct NewTaskView: View {
         .background(Theme.window)
         .tint(Theme.tint)
         .task { await model.checkSubtitleAvailability() }
+        .task { await model.checkVideoTitle() }
         .onReceive(NotificationCenter.default.publisher(for: SubtitlePolishConfig.didChangeNotification)) { _ in
             model.subtitleConfig = SubtitlePolishConfig.current
         }
@@ -561,7 +571,7 @@ struct NewTaskView: View {
             }
             return L("平台没有可下载的原字幕。")
         case .unknown:
-            return L("暂时无法确认原字幕，下载时会再尝试。")
+            return L("暂未查到字幕信息，下载时会再尝试。")
         }
     }
 
