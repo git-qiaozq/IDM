@@ -1462,3 +1462,11 @@
 "退出会中断下载、转写、翻译或导出。选择在后台继续运行，可以收起窗口并保留任务。" = "Quitting interrupts downloads, transcription, translation, and exports. Choose Keep Running in Background to hide the windows and let your tasks continue.";
 "在后台继续运行" = "Keep Running in Background";
 "仍然退出" = "Quit Anyway";
+"Vimeo 视频" = "Vimeo video";
+"新片场视频" = "Xinpianchang video";
+"B 站视频" = "Bilibili video";
+"抖音视频" = "Douyin video";
+"小红书视频" = "Xiaohongshu video";
+"快手视频" = "Kuaishou video";
+"微博视频" = "Weibo video";
+"Instagram 视频" = "Instagram video";

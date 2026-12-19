@@ -544,15 +544,19 @@ final class VideoSiteRunner: @unchecked Sendable {
         self.transcriptionTools = transcriptionTools
     }
 
+    // 整个域名或其子域名才属于该站点。保留不认识的主机名，避免把普通链接标成视频网站。
+    private static let siteNames = [
+        "movie.douban.com": "豆瓣", "bilibili.com": "B 站", "b23.tv": "B 站", "douyin.com": "抖音",
+        "xiaohongshu.com": "小红书", "xhslink.com": "小红书", "kuaishou.com": "快手", "weibo.com": "微博",
+        "ixigua.com": "西瓜视频", "vimeo.com": "Vimeo", "xinpianchang.com": "新片场",
+        "x.com": "X", "twitter.com": "X", "facebook.com": "Facebook", "fb.watch": "Facebook",
+        "instagram.com": "Instagram"
+    ]
+
     static func siteName(_ url: String) -> String {
-        let host = URL(string: url)?.host?.lowercased() ?? ""
         if isYouTube(url) { return "YouTube" }
-        if host == "facebook.com" || host.hasSuffix(".facebook.com") || host == "fb.watch" { return "Facebook" }
-        let names: [(String, String)] = [("movie.douban.com", "豆瓣"), ("bilibili", "B 站"), ("b23.tv", "B 站"), ("douyin", "抖音"),
-                                         ("xiaohongshu", "小红书"), ("xhslink", "小红书"), ("kuaishou", "快手"), ("weibo", "微博"),
-                                         ("ixigua", "西瓜视频"), ("vimeo", "Vimeo"), ("x.com", "X"), ("twitter", "X"),
-                                         ("instagram.com", "Instagram")]
-        return names.first { host.contains($0.0) }?.1 ?? host
+        let host = URL(string: url)?.host?.lowercased() ?? ""
+        return siteNames.first { host == $0.key || host.hasSuffix("." + $0.key) }?.value ?? host
     }
 
     static func isYouTube(_ rawURL: String) -> Bool {

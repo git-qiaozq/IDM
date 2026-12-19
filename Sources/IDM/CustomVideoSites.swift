@@ -16,7 +16,7 @@ enum CustomVideoSites {
     private static let builtIn = LinkKind.videoHosts + [
         "x.com", "twitter.com", "facebook.com", "fb.watch", "instagram.com", "movie.douban.com"
     ]
-    private static let fileTypes = LinkKind.fileExtensions.union([
+    static let fileTypes = LinkKind.fileExtensions.union([
         "pdf", "jpg", "jpeg", "png", "gif", "webp", "svg", "avif", "mpd", "m3u8", "m4s", "cmfv", "cmfa",
         "wav", "ogg", "flac", "m4a", "m4v", "webm", "srt", "vtt", "ass", "css", "js", "json", "xml", "txt"
     ])
