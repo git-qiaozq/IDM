@@ -7,3 +7,4 @@
 {"date": "2026-12-19", "source": "3283837e45664b82c16760ac1b94b6ddf175448f", "status": "partial", "reason": "修复推特视频滚动后悬浮按钮定位", "title": "修复关闭主窗口时重复下载提示不弹出并优化悬停按钮滚动定位"}
 {"date": "2026-12-19", "source": "aaaea1468dd4c756799e17f8883b096d7a41d296", "status": "partial", "reason": "改用原生节点构建视频按钮，保留本地密钥策略和开关", "title": "修复 X 悬停按钮 Trusted Types 崩溃、美化扩展开关并自动启用已存密钥"}
 {"date": "2026-12-19", "source": "25aa062c996220daac17108f40782d441386c4d1", "status": "partial", "reason": "修复尾段剩余时间和扩展重载，保留本地四路并发", "title": "恢复 4 路分片并发、修复剩余 0 秒显示并防止扩展重载报错"}
+{"date": "2026-12-19", "source": "4779f92b1605d4443cb975022bf49882c5f002d4", "status": "partial", "reason": "仅修复油管首页预览视频目标识别", "title": "修复 YouTube 首页预览下载与豆瓣预告片体验"}

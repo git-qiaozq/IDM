@@ -1097,6 +1097,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg.type === "downloadPage") {
+    if (msg.youtubeVideoID !== undefined) {
+      // 只接收视频编号，地址由后台构造，沿用 YouTube 不转交登录信息的策略。
+      const id = msg.youtubeVideoID;
+      const tab = _sender.tab;
+      if (_sender.frameId !== 0 || !Number.isInteger(tab?.id) || typeof id !== "string" ||
+          !/^[\w-]{11}$/.test(id) || !/^https:\/\/(?:[\w-]+\.)*youtube\.com\//i.test(tab.url) ||
+          _sender.url !== tab.url) {
+        reply({ ok: false });
+        return;
+      }
+      const url = "https://www.youtube.com/watch?v=" + id;
+      chrome.tabs.get(tab.id).then(current => current.url === tab.url && sendToApp(url, url, undefined, tab.id))
+        .then(ok => reply({ ok: ok === true }), () => reply({ ok: false }));
+      return true;
+    }
     // 工具栏面板会带 tabId；视频上的「下载」按钮从页面里发来，用发送它的标签页
     chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo, msg.customPage === true)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(() => reply({ ok: false }));
     return true; // 异步回复

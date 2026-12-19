@@ -62,7 +62,7 @@ function setup() {
   };
   require('./button-dom.cjs')(document);
   const page = vm.createContext({
-    chrome, document, location: new URL(watch), innerWidth: 1512, innerHeight: 763,
+    chrome, URL, document, location: new URL(watch), innerWidth: 1512, innerHeight: 763,
     clearTimeout() {}, setTimeout() {}, addEventListener() {}, AbortController,
     Date: { now: () => 1000 }
   });
@@ -166,4 +166,53 @@ test('快速移入 YouTube 播放器时可显示，过小的播放器仍隐藏',
   h.video.getBoundingClientRect = () => ({left: 0, top: 0, right: 240, bottom: 135, width: 240, height: 135});
   h.emit('yt-navigate-finish');
   assert.equal(host.style.display, 'none');
+});
+
+test('YouTube 首页只交接预览卡片的唯一视频，换源和不明确的卡片不提交', async () => {
+  const id = 'abc12345_-Z';
+  for (const kind of ['watch', 'shorts', 'live', 'changed', 'conflict', 'foreign', 'empty']) {
+    const h = setup();
+    h.page.location = new URL('https://www.youtube.com/');
+    h.document.hidden = false;
+    h.document.hovered = h.video;
+    h.video.getBoundingClientRect = () => ({left: 20, top: 90, width: 320, height: 180, right:340, bottom:270});
+    const link = kind === 'shorts' || kind === 'live' ? '/' + kind + '/' + id : '/watch?list=x&v=' + id;
+    const links = [{href:link}, {href:'/watch?v='+id+'&t=10'}];
+    if (kind === 'conflict') links.push({href:'/watch?v=abcdefghijk'});
+    if (kind === 'foreign') links.splice(0,2,{href:'https://notyoutube.com/watch?v='+id});
+    h.video.closest = () => kind === 'empty' ? null : {querySelectorAll: () => links};
+    vm.runInContext(script('video-button') + '\ninstallIDMVideoButton()', h.page);
+    const host = h.elements[0];
+    if (['conflict','foreign','empty'].includes(kind)) {
+      assert.equal(host.style.display, 'none');
+      continue;
+    }
+    assert.equal(host.style.display, 'block');
+    if (kind === 'changed') links.splice(0,2,{href:'/watch?v=abcdefghijk'});
+    await host.button.click({preventDefault() {}, stopPropagation() {}});
+    assert.deepEqual(h.messages.map(m => m.youtubeVideoID), kind === 'changed' ? [] : [id]);
+  }
+});
+
+test('后台只允许 YouTube 当前顶层页面交接预览，拒绝跨站、旧标签页和伪造编号', async () => {
+  const src = script('background');
+  const part = src.slice(src.indexOf('  if (msg.type === "downloadPage")'),src.indexOf('  if (msg.type === "startCapture")'));
+  const url = 'https://www.youtube.com/';
+  const sender = {tab:{id:7,url},url,frameId:0};
+  const sent = [];
+  let current = url;
+  const handle = vm.runInNewContext('((msg,_sender,reply)=>{'+part+'})', {
+    chrome:{tabs:{get:async()=>({url:current})}},
+    sendToApp:async (...args)=>{sent.push(args);return true;}
+  });
+  const send = (from, id='abc12345_-Z') => new Promise(reply=>handle({type:'downloadPage',youtubeVideoID:id},from,reply));
+  assert.ok((await send(sender)).ok);
+  assert.ok(!(await send(sender,'abc12345_-Z&x=1')).ok);
+  assert.ok(!(await send({...sender,frameId:2})).ok);
+  const other='https://www.youtube.com.example.org/';
+  assert.ok(!(await send({tab:{id:7,url:other},url:other,frameId:0})).ok);
+  current = other;
+  assert.ok(!(await send(sender)).ok);
+  const exact = url+'watch?v=abc12345_-Z';
+  assert.deepEqual(sent,[[exact,exact,undefined,7]]);
 });

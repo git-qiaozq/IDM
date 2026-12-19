@@ -329,13 +329,40 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     return xTarget.src && xTarget.src === (player.currentSrc || player.src) ? url : null;
   }
 
+  // 预览卡片须能唯一确定视频。普通播放页继续由原有整页解析处理。
+  let previewID = null;
+  function youtubeTarget(player) {
+    if (!player?.isConnected) return null;
+    const card = player.closest?.("ytd-video-preview, #video-preview, ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model");
+    if (!card) {
+      return (location.pathname === "/watch" && new URL(location.href).searchParams.get("v")) ||
+        /^\/(shorts|live|embed)\/[^/]+/.test(location.pathname) ? "" : null;
+    }
+    const ids = new Set();
+    for (const a of card.querySelectorAll("a[href]")) {
+      try {
+        const u = new URL(a.href, location.href);
+        if (u.protocol !== "https:" || u.port || u.username || u.password || !/(^|\.)youtube\.com$/i.test(u.hostname)) continue;
+        const id = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live)\/([\w-]+)\/?$/)?.[1];
+        if (id && /^[\w-]{11}$/.test(id)) ids.add(id);
+      } catch {}
+    }
+    return ids.size === 1 ? [...ids][0] : null;
+  }
+
   function largeVideoAt(x, y) {
     // 放大播放器盖在信息流上方时，不能选到后面的原页面视频。
     const dialog = isX && document.elementFromPoint(x, y)?.closest?.('[role="dialog"]');
     for (const v of (dialog || document).querySelectorAll("video")) {
       const r = v.getBoundingClientRect();
       if (isHeroBackgroundVideo(v, r)) continue;
-      if (isLargeEnough(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      if (isYouTube) {
+        const id = youtubeTarget(v);
+        if (id === null) continue;
+        if (id && r.width >= 240 && r.height >= 135) return v;
+      }
+      if (isLargeEnough(r)) return v;
     }
     return null;
   }
@@ -359,6 +386,8 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   function place() {
     if (!video?.isConnected) return hide(true);
     const r = video.getBoundingClientRect();
+    if (isYouTube && (previewID === null || previewID !== youtubeTarget(video))) return hide(true);
+    const preview = isYouTube && previewID && r.width >= 240 && r.height >= 135;
     const clip = customPage || isYouTube || isX;
     const useLeft = isPixabay && r.width < 560;
     const anchorX = useLeft ? r.left + 12 : (clip ? Math.min(innerWidth, r.right) : r.right) - 12;
@@ -371,7 +400,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         top = Math.max(top, bar.bottom + 12);
       }
     }
-    if (!isLargeEnough(r) || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
+    if ((!preview && !isLargeEnough(r)) || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
     const left = useLeft ? anchorX : anchorX - size;
@@ -400,6 +429,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     const current = document.querySelector?.(isYouTube ? "#movie_player:hover video.html5-main-video, video:hover" : "video:hover");
     if (!current) { hide(true); return; }
     clearTimeout(hideTimer);
+    if (isYouTube) previewID = youtubeTarget(current);
     video = current;
     if (isX) rememberXVideo(current);
     place();
@@ -425,6 +455,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     if (found) {
       clearTimeout(hideTimer);
       if (isX && (found !== video || !xTarget?.url || xTarget.path !== location.pathname)) rememberXVideo(found);
+      if (isYouTube) previewID = youtubeTarget(found);
       video = found;
       place();
     } else if (video) hide(false);
@@ -461,6 +492,13 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         } else {
           const playback = xPlaybackSource(video);
           ok = (await chrome.runtime.sendMessage({ type: "downloadXVideo", url, playback }))?.ok === true;
+        }
+      } else if (isYouTube) {
+        const id = youtubeTarget(video);
+        if (id !== null && id === previewID) {
+          const message = { type: "downloadPage", requireVideo: false, customPage: false };
+          if (id) message.youtubeVideoID = id;
+          ok = (await chrome.runtime.sendMessage(message))?.ok === true;
         }
       } else if (card) {
         ok = (await chrome.runtime.sendMessage({
