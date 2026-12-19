@@ -709,7 +709,7 @@ async function automaticHandoffReady() {
 }
 
 async function postBrowserHandoff(url, referrer, name, size, browserHandoffId, browserHandoffEpoch, { directPackage = false } = {}) {
-  const headers = await headersFor(url, referrer);
+  const headers = directPackage ? {Referer: referrer} : await headersFor(url, referrer);
   const cookies = directPackage ? undefined : await loginCookies(url, referrer);
   const body = { url, headers, cookies, name, browserHandoffId, browserHandoffEpoch };
   if (Number.isSafeInteger(size) && size > 0) body.size = size;

@@ -68,3 +68,14 @@ test('内嵌播放器交接只接受来源框架的编号，开关关闭、页�
   assert.deepEqual(sent.map(a=>a[0]),['https://vimeo.com/123','https://www.youtube.com/watch?v=abcdefghijk']);
   assert.ok(sent.every(([url,ref])=>url===ref));
 });
+
+test('仅在指定播放器子框架加载角标，普通站点和豆瓣预告片只注入顶层', () => {
+  const manifest = JSON.parse(require('node:fs').readFileSync('browser-extension/manifest.json'));
+  const scripts = manifest.content_scripts.filter(s => s.js.includes('video-button.js'));
+  const top = scripts.find(s => !s.all_frames);
+  assert.ok(top.matches.includes('*://movie.douban.com/trailer/*'));
+  const embeds = scripts.filter(s=>s.all_frames);
+  assert.equal(embeds.length,1);
+  assert.deepEqual(embeds[0].matches,['https://player.vimeo.com/video/*','https://*.youtube.com/embed/*','https://*.youtube-nocookie.com/embed/*']);
+  assert.deepEqual(embeds[0].js,['video-button.js','video-init.js']);
+});

@@ -10,7 +10,7 @@ const sender = { tab: { id: 7, incognito: false }, frameId: 0, url: page };
 let ready = "app-epoch", enabled = true, response = [200], browser = [], sent = [], wait;
 const fake = {
   URL, Date, Set, APP: "http://127.0.0.1/mock", AbortSignal,
-  crypto: require("node:crypto"), headersFor: async () => ({}),
+  crypto: require("node:crypto"), headersFor: async () => { throw Error("发布页直接交接不读取浏览器登录信息"); },
   loginCookies: async () => { throw Error("GitHub 直交不应读取 Cookie"); },
   enabled: async () => enabled, automaticHandoffReady: async () => ready,
   chrome: { downloads: { download: async ({ url }) => { browser.push(url); } } },

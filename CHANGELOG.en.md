@@ -1,5 +1,15 @@
 # What's New
 
+## 1.0.3 · 2026-12-19（开发版）
+
+- When downloading an entire X or Instagram post, IDM numbers videos to avoid name collisions and groups them in one folder. The button on an individual X video still selects just that video.
+- The full extension can use your Vimeo sign-in and lets you choose the video quality. Use the hover button or Scan Page for Vimeo and YouTube players embedded on other websites.
+- Improved title and quality detection on Xinpianchang. Download Douban trailers with cover previews and duplicate detection.
+- The full extension can hand installers and archives from GitHub release pages directly to IDM.
+- Choose quality, subtitles and a destination again when downloading a video a second time.
+- Export the original English subtitles separately after creating bilingual subtitles. IDM protects existing subtitle files and reports fewer false positives for untranslated brand names.
+- When exporting a video with subtitles, IDM tries to install missing video tools and resumes the export automatically.
+
 ## 1.0.2 · 2026-12-19（开发版）
 
 - Fixed missing download buttons on some X pages. Buttons stay within the visible video when scrolling or moving through a carousel.
