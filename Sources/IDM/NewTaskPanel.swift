@@ -110,6 +110,7 @@ final class NewTaskModel: ObservableObject {
     let headers: [String: String]
     let kind: LinkKind?
     let forceVideo: Bool
+    let forceNew: Bool
     let fromXButton: Bool
     let xPlayback: XVideoTarget.Playback?
     weak var store: DownloadStore?
@@ -133,7 +134,8 @@ final class NewTaskModel: ObservableObject {
     private let nameFromBrowser: String?
     private let defaultDir: URL
 
-    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil, fromXButton: Bool = false, xPlayback: XVideoTarget.Playback? = nil) {
+    init(links: [String], headers: [String: String], name: String?, store: DownloadStore, forceVideo: Bool = false, knownSize: Int64? = nil, fromXButton: Bool = false, xPlayback: XVideoTarget.Playback? = nil, forceNew: Bool = false) {
+        self.forceNew = forceNew
         self.xPlayback = xPlayback
         self.fromXButton = fromXButton
         self.links = links
@@ -288,7 +290,7 @@ final class NewTaskModel: ObservableObject {
         let batch = links.count > 1 ? UUID() : nil
         for l in links {
             store.start(link: l, headers: headers, name: single ? rename : nil, dir: dir, forceVideo: forceVideo,
-                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig, batch: batch, xPlayback: xPlayback)
+                        selectFiles: single && isTorrent && !files.isEmpty ? selected.sorted() : nil, videoOptions: videoOptions, subtitleConfig: subtitleConfig, forceNew: forceNew, batch: batch, xPlayback: xPlayback)
         }
         close()
     }

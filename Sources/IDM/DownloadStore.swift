@@ -1893,7 +1893,8 @@ final class DownloadStore: ObservableObject {
         reveal(existingID: existing.id, retryLink: retryLink, headers: headers, name: name, forceVideo: forceVideo)
     }
 
-    private func reveal(existingID id: String, retryLink: String? = nil, headers: [String: String] = [:], name: String? = nil, forceVideo: Bool = false) {
+    private func reveal(existingID id: String, retryLink: String? = nil, headers: [String: String] = [:], name: String? = nil,
+                        forceVideo: Bool = false, fromXButton: Bool = false, xPlayback: XVideoTarget.Playback? = nil) {
         guard let existing = items.first(where: { $0.id == id }) else { return }
         NewTaskPanels.shared.dismissAll()   // 确认框盖在窗口上，不收起就看不到列表
         showNewSheet = false
@@ -1906,10 +1907,18 @@ final class DownloadStore: ObservableObject {
             let link = retryLink ?? (existing.link.isEmpty ? nil : existing.link)
             if let link {
                 let text = String(localized: "「\(existing.title)」已下载过，需要重新下载吗？")
+                let isVideo = forceVideo || LinkKind.of(link) == .videoSite
                 noticeAction = NoticeAction(title: L("重新下载"), forText: text, run: { [weak self] in
-                    self?.notice = nil
-                    self?.noticeAction = nil
-                    self?.start(link: link, headers: headers, name: name, forceVideo: forceVideo, forceNew: true)
+                    guard let self else { return }
+                    self.notice = nil
+                    self.noticeAction = nil
+                    if isVideo {
+                        let model = NewTaskModel(links: [link], headers: headers, name: name, store: self,
+                                                 forceVideo: forceVideo, fromXButton: fromXButton, xPlayback: xPlayback, forceNew: true)
+                        NewTaskPanels.shared.present(model)
+                    } else {
+                        self.start(link: link, headers: headers, name: name, forceVideo: forceVideo, forceNew: true)
+                    }
                 }, keepVisible: true)
                 notice = text
             } else {
@@ -1974,7 +1983,7 @@ final class DownloadStore: ObservableObject {
         seenClipboard.insert(link)
         if let existing = items.first(where: { $0.linkKey == Self.linkKey(link) }),
            !Self.isFailedStatus(existing.status), existing.isActive || !existing.fileGone {
-            reveal(existing: existing, retryLink: link, headers: headers)
+            reveal(existingID: existing.id, retryLink: link, headers: headers, fromXButton: true, xPlayback: playback)
             return
         }
         present(NewTaskModel(links: [link], headers: headers, name: nil, store: self, fromXButton: true, xPlayback: playback))
