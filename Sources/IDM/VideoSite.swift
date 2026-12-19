@@ -399,11 +399,16 @@ enum MediaRuntime {
 
 /// 安装包自带已校验的目录版。新版本验证通过后单独启用，旧缓存保留在原处。
 enum YtDlp {
-    /// yt-dlp 报的是没连上（超时、解析不了域名、握手失败等）
+    /// 网络连接、TLS 断流及代理隧道故障。证书和登录失败不能靠切换地址族解决。
     static func isConnectionError(_ error: String?) -> Bool {
         let lower = (error ?? "").lowercased()
+        if lower.contains("certificate verify failed") || lower.contains("certificate_verify_failed") { return false }
         return ["timed out", "connection refused", "connection reset", "connection aborted", "network is unreachable", "nodename nor servname",
-                "name or service not known", "failed to resolve", "unable to connect", "handshake", "remote end closed"].contains { lower.contains($0) }
+                "name or service not known", "failed to resolve", "unable to connect", "handshake", "remote end closed",
+                "unexpected_eof_while_reading", "eof occurred in violation of protocol", "sslerror",
+                "bad record mac", "tlsv1 alert", "broken pipe",
+                "incomplete read", "incompleteread", "proxyerror", "tunnel connection failed",
+                "cannot connect to proxy", "ssl connection has been closed", "tls connection was non-properly terminated"].contains { lower.contains($0) }
     }
 
     private static var packaged: URL? { Bundle.main.resourceURL?.appendingPathComponent("yt-dlp_macos/yt-dlp_macos") }
@@ -834,18 +839,22 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
         let xTarget = XVideoTarget(job.url)
         let customPage = !youtube && xTarget == nil && customPageMatch(job.url)
-        let retry: RetryPolicy = youtube ? .youtube : xTarget != nil ? .xCard : customPage ? .refreshPage : .none
+        let retry: RetryPolicy = youtube ? .youtube : xTarget != nil ? .xCard : customPage ? .refreshPage : .network
 
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            for attempt in 0..<(retry == .none ? 1 : 2) {
+            // 网络重试不切换代理，也不清除当前站点的请求头和会话。
+            let proxy = LocalProxy.ytdlpArguments(for: job.url)
+            var forceIPv4 = false
+            for attempt in 0..<2 {
                 let common = Self.requestArguments(for: job.url, headers: headers, cookies: temporaryCookies,
-                                                   freshPage: customPage && attempt == 1, js: jsRuntime, ffmpeg: ffmpeg)
-                let proxy = LocalProxy.ytdlpArguments(for: job.url)
-                let completed = try downloadAttempt(bin, job: job, into: dir, options: options, common: common + proxy,
+                                                   freshPage: customPage && attempt == 1 && !forceIPv4, js: jsRuntime, ffmpeg: ffmpeg)
+                let request = common + proxy + (forceIPv4 ? ["--force-ipv4"] : [])
+                let completed = try downloadAttempt(bin, job: job, into: dir, options: options, common: request,
                                                     state: state, subtitleConfig: subtitleConfig, retry: attempt == 0 ? retry : .none, update: deliver)
                 if completed { return }
-                if let xTarget {
+                forceIPv4 = state.shouldRetryConnection
+                if let xTarget, !forceIPv4 {
                     try downloadXCard(bin, target: xTarget, playback: xPlayback, job: job, into: dir, options: options,
                                       common: common + proxy, state: state, subtitleConfig: subtitleConfig, update: deliver)
                     return
@@ -859,7 +868,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         }
     }
 
-    enum RetryPolicy { case none, youtube, refreshPage, xCard }
+    enum RetryPolicy { case none, network, youtube, refreshPage, xCard }
 
     private func downloadXCard(_ bin: String, target: XVideoTarget, playback: XVideoTarget.Playback?,
                                job: VideoJob, into dir: URL, options: VideoOptions, common: [String],
@@ -939,7 +948,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             let status = try run(bin, common + arguments + ["--dump-json", "--write-auto-subs", "--sub-langs", "__none__"] + input,
                                  id: job.id, state: state, output: nil)
             guard status.code == 0 else {
-                if state.shouldRetry(retry) { return false }
+                if state.shouldRetryTransfer(retry) { return false }
                 if (Self.isYouTube(job.url) || explicitSubtitles) && state.canFallBackAfterMetadataFailure {
                     state.beginRetry()
                     return try downloadMedia(bin, common + options.withoutSubtitles.arguments(for: job.url, hasFFmpeg: hasFFmpeg) + output + input,
@@ -988,7 +997,7 @@ final class VideoSiteRunner: @unchecked Sendable {
         let result = try run(bin, progress + args, id: id, state: state, output: { line in
             if let job = state.apply(line) { update(job) }
         })
-        if result.code != 0 && state.shouldRetry(retry) { return false }
+        if result.code != 0 && state.shouldRetryTransfer(retry) { return false }
         let stoppedToSave = lock.withLock { transfers[id]?.stoppingToSave == true }
         if stoppedToSave {
             finalizeStoppedLiveRecording(state: state)
@@ -1788,9 +1797,26 @@ final class JobState: @unchecked Sendable {
 
     static var xPlaybackHint: String { L("无法从 X 帖子获取视频，请在浏览器播放几秒后再点视频上的 IDM 图标。") }
 
+    var shouldRetryConnection: Bool {
+        lock.withLock {
+            guard job.filePath == nil, job.isLive != true, finishedParts < parts, restriction == nil,
+                  let error = lastError?.lowercased(), YtDlp.isConnectionError(error) else { return false }
+            return !["http error 401", "http error 403", "407 proxy", "proxy authentication required",
+                     "authorization failed", "forbidden"].contains(where: error.contains)
+        }
+    }
+
+    func shouldRetryTransfer(_ policy: VideoSiteRunner.RetryPolicy) -> Bool {
+        switch policy {
+        case .xCard, .refreshPage: return shouldRetry(policy) || shouldRetryConnection
+        default: return shouldRetry(policy)
+        }
+    }
+
     func shouldRetry(_ policy: VideoSiteRunner.RetryPolicy) -> Bool {
         switch policy {
         case .none: return false
+        case .network: return shouldRetryConnection
         case .youtube: return shouldRetryYouTube
         case .xCard:
             return lock.withLock {
@@ -1805,14 +1831,15 @@ final class JobState: @unchecked Sendable {
     }
 
     var shouldRetryYouTube: Bool {
-        lock.withLock {
+        if shouldRetryConnection { return true }
+        return lock.withLock {
             guard job.filePath == nil, let lastError else { return false }
             let lower = lastError.lowercased()
             guard restriction == nil, !lower.contains("http error 401") else { return false }
             if lower.contains("http error 403") {
                 return lower.contains("video data") || lower.contains("fragment") || lower.contains("media data")
             }
-            return YtDlp.isConnectionError(lastError)
+            return false
         }
     }
 

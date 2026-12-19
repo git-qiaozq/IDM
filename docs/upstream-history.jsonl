@@ -9,3 +9,4 @@
 {"date": "2026-12-19", "source": "25aa062c996220daac17108f40782d441386c4d1", "status": "partial", "reason": "修复尾段剩余时间和扩展重载，保留本地四路并发", "title": "恢复 4 路分片并发、修复剩余 0 秒显示并防止扩展重载报错"}
 {"date": "2026-12-19", "source": "4779f92b1605d4443cb975022bf49882c5f002d4", "status": "partial", "reason": "仅修复油管首页预览视频目标识别", "title": "修复 YouTube 首页预览下载与豆瓣预告片体验"}
 {"date": "2026-12-19", "source": "71c54f2e4241b479b96ce1b28560bbb8d3047ff1", "status": "partial", "reason": "仅移植推特轮播视频可见区域定位", "title": "修复主窗口唤起、钥匙串重装弹窗、失败按钮样式与 X 悬浮定位"}
+{"date": "2026-12-19", "source": "f23fac5e495a10cf65accfee2239e0f00a061ab4", "status": "partial", "reason": "瞬时网络断流时沿用自定义代理切换到IPv4重试一次并补充诊断", "title": "增强 TLS 断流与代理中断的 IPv4 自动重试和诊断归类"}
