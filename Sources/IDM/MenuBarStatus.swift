@@ -1,6 +1,13 @@
 import AppKit
 
 extension Item {
+    var subtitleStage: String? {
+        if let localProcessing { return localProcessing.menuStatus }
+        guard status == .running, videoStage == .transcribing || videoStage == .translating else { return nil }
+        let kind: LocalProcessing.Kind = videoStage == .transcribing ? .transcribing : .translating
+        return LocalProcessing.menuStatus(for: kind, progress: progress)
+    }
+
     /// 下载列表还包含暂停和失败的记录。它们以及外部迅雷任务都不会占用 IDM 的传输进度。
     var isManagedDownload: Bool {
         if case .thunder = source { return false }
@@ -12,7 +19,9 @@ extension Item {
 }
 
 extension Item.LocalProcessing {
-    var menuStatus: String {
+    var menuStatus: String { Self.menuStatus(for: kind, progress: progress) }
+
+    static func menuStatus(for kind: Kind, progress: Double) -> String {
         let stage = switch kind {
         case .transcribing: L("转写")
         case .translating: L("翻译")
@@ -55,8 +64,19 @@ enum MenuBarSpeed {
     }
 
     static func labelText(for items: [Item], totalSpeed: Int64, standalone: Item.LocalProcessing? = nil) -> String? {
-        if items.contains(where: \.isManagedDownload) { return format(max(0, totalSpeed)) }
-        return (items.lazy.compactMap(\.localProcessing).first ?? standalone)?.menuStatus
+        let active = items.filter(\.isManagedDownload)
+        if totalSpeed > 0, active.contains(where: { $0.status == .running && $0.videoStage?.isPostProcessing != true }) {
+            return format(totalSpeed)
+        }
+        if active.contains(where: { $0.videoStage == .merging }) { return L("合并中") }
+        if active.contains(where: { $0.videoStage == .converting }) { return L("转换中") }
+        if let operation = active.compactMap(\.subtitleStage).first { return operation }
+        if active.contains(where: { $0.status == .running && $0.downloaded > 0 && $0.videoStage != .preparing }) {
+            return format(0)
+        }
+        if active.contains(where: { $0.status != .waiting }) { return L("解析中") }
+        if let processing = items.lazy.compactMap(\.localProcessing).first ?? standalone { return processing.menuStatus }
+        return active.isEmpty ? nil : L("等待中")
     }
 
     static func statusImage(speedText: String?) -> NSImage {
@@ -102,12 +122,22 @@ enum MenuBarMenu {
     }
 
     static func title(for item: Item) -> String {
-        if let processing = item.localProcessing {
-            return taskRow(title: item.title, tag: processing.menuStatus)
+        if let stage = item.subtitleStage { return taskRow(title: item.title, tag: stage) }
+        let tag: String
+        switch item.status {
+        case .failed: tag = L("失败")
+        case .paused: tag = L("已暂停")
+        case .waiting: tag = L("等待中")
+        case .resolving: tag = L("解析中")
+        case .running where item.videoStage == .preparing: tag = L("解析中")
+        case .running where item.videoStage == .merging: tag = L("合并中")
+        case .running where item.videoStage == .converting: tag = L("转换中")
+        case .running where item.isLive: tag = L("正在录制直播")
+        case .running where item.total == 0 && item.progress == 0:
+            tag = item.downloaded > 0 || item.avgSpeed > 0 ? L("正在下载") : L("解析中")
+        default: return taskRow(title: item.title, progress: item.progress)
         }
-        if case .failed = item.status { return taskRow(title: item.title, tag: L("失败")) }
-        if item.status == .paused { return taskRow(title: item.title, tag: L("已暂停")) }
-        return taskRow(title: item.title, progress: item.progress)
+        return taskRow(title: item.title, tag: tag)
     }
 
     static func taskRow(title: String, tag: String? = nil, progress: Double? = nil) -> String {

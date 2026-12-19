@@ -1453,3 +1453,8 @@
 "转写" = "Transcribing";
 "翻译" = "Translating";
 "导出" = "Exporting";
+"正在录制直播" = "Recording live stream";
+"解析中" = "Resolving";
+"等待中" = "Waiting";
+"合并中" = "Merging";
+"转换中" = "Converting";

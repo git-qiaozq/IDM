@@ -41,10 +41,28 @@ struct MenuBarStatusTests {
         #expect(MenuBarSpeed.labelText(for: [makeItem(.failed("err"))], totalSpeed: 0) == nil)
         #expect(MenuBarSpeed.labelText(for: [makeItem(.running, source: .thunder("t1"))], totalSpeed: 0) == nil)
 
-        #expect(MenuBarSpeed.labelText(for: [makeItem(.running)], totalSpeed: 0) == "0 KB/s")
-        #expect(MenuBarSpeed.labelText(for: [makeItem(.resolving(.now))], totalSpeed: 0) == "0 KB/s")
-        #expect(MenuBarSpeed.labelText(for: [makeItem(.waiting)], totalSpeed: 0) == "0 KB/s")
+        #expect(MenuBarSpeed.labelText(for: [makeItem(.running)], totalSpeed: 0) == L("解析中"))
+        #expect(MenuBarSpeed.labelText(for: [makeItem(.resolving(.now))], totalSpeed: 0) == L("解析中"))
+        #expect(MenuBarSpeed.labelText(for: [makeItem(.waiting)], totalSpeed: 0) == L("等待中"))
+        var slow = makeItem(.running)
+        slow.downloaded = 20
+        #expect(MenuBarSpeed.labelText(for: [slow], totalSpeed: 0) == "0 KB/s")
+        slow.videoStage = .preparing
+        #expect(MenuBarSpeed.labelText(for: [slow], totalSpeed: 0) == L("解析中"))
         #expect(MenuBarSpeed.labelText(for: [makeItem(.running)], totalSpeed: 12_400_000) == "12.4 MB/s")
+    }
+
+    @MainActor @Test func stageIsVisibleInTheMenuAndAlongsideTheIcon() {
+        var item = makeItem(.running)
+        item.downloaded = 37
+        for (stage, text) in [(VideoJob.Stage.merging, L("合并中")), (.converting, L("转换中")),
+                              (.transcribing, L("转写") + " 37%"), (.translating, L("翻译") + " 37%")] {
+            item.videoStage = stage
+            #expect(MenuBarSpeed.labelText(for: [item], totalSpeed: 0) == text)
+            #expect(MenuBarMenu.title(for: item) == "sample  " + text)
+            #expect(MenuBarSpeed.labelText(for: [item, makeItem(.running)], totalSpeed: 8500) == "9 KB/s")
+        }
+        #expect(MenuBarMenu.title(for: makeItem(.waiting)).hasSuffix(L("等待中")))
     }
 
     @MainActor @Test func menuBarTaskRowClampsLongTitlesAndProgress() {
