@@ -2,6 +2,18 @@ import AppKit
 import SwiftUI
 @preconcurrency import UserNotifications
 
+private struct UpdateMenuButton: View {
+    @ObservedObject var checker: UpdateChecker
+
+    var body: some View {
+        if case .waitingForTasks(let reason) = checker.phase {
+            Button(reason == .update ? L("取消等待升级") : L("取消等待重启")) { checker.cancelWaiting() }
+        } else {
+            Button("检查更新…") { checker.checkFromMenu() }.disabled(checker.phase != .idle)
+        }
+    }
+}
+
 @main
 struct IDMApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -33,7 +45,7 @@ struct IDMApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 AboutMenuButton()
-                Button("检查更新…") { store.updates.checkFromMenu() }
+                UpdateMenuButton(checker: store.updates)
                 Button("导出诊断信息…") { store.exportDiagnostics() }
             }
             CommandGroup(replacing: .newItem) {

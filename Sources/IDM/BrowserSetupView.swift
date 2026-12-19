@@ -7,61 +7,29 @@ import SwiftUI
 enum BrowserExtension {
     static let folder = EngineConfig.supportDir.appendingPathComponent("BrowserExtension")
 
-    /// App 带的扩展版本；扩展和应用的版本号分别管理。
-    static var bundledVersion: String {
-        guard let u = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension/manifest.json"),
-              let d = try? Data(contentsOf: u), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return "" }
-        return o["version"] as? String ?? ""
-    }
+    private static let publisher = ExtensionPublisher()
+    // 只有完整校验并切换成功，才向浏览器和设置页报告新版本。
+    static var bundledVersion: String { publisher.publishedVersion }
 
-    static func install() {
-        guard let src = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension") else { return }
+    @discardableResult
+    @MainActor static func install() -> Bool {
+        guard let src = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension") else { return false }
         do {
-            try updateFiles(from: src, support: EngineConfig.supportDir)
+            try updateFiles(from: src, support: EngineConfig.supportDir, publisher: publisher)
+            NotificationCenter.default.post(name: statusChanged, object: nil)
+            return true
         } catch {
             NSLog("IDM browser extension update failed: %@", error.localizedDescription)
+            NotificationCenter.default.post(name: statusChanged, object: nil)
+            return false
         }
     }
 
-    /// 浏览器记住了旧版的解压路径。新安装使用 IDM 目录，已加载的同一扩展仍可在原处重新加载。
-    static func updateFiles(from source: URL, support: URL) throws {
-        let fm = FileManager.default
-        let folder = support.appendingPathComponent("BrowserExtension")
+    /// 浏览器可能仍使用迁移前的固定目录。只同步标识匹配的旧扩展。
+    static func updateFiles(from source: URL, support: URL, publisher: ExtensionPublisher = ExtensionPublisher()) throws {
         let previous = support.deletingLastPathComponent()
             .appendingPathComponent(LegacyMigration.previousFolder).appendingPathComponent("BrowserExtension")
-        func key(_ path: URL) -> String? {
-            guard let data = try? Data(contentsOf: path.appendingPathComponent("manifest.json")),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-            return obj["key"] as? String
-        }
-        func refresh(_ destination: URL, backup: URL? = nil) throws {
-            guard destination.resolvingSymlinksInPath().path == destination.standardizedFileURL.path else { return }
-            let manifest = "manifest.json"
-            let files = try fm.subpathsOfDirectory(atPath: source.path)
-            guard files.contains(manifest) else { return }
-            let changed = files.filter { name in
-                var directory: ObjCBool = false
-                let file = source.appendingPathComponent(name)
-                return fm.fileExists(atPath: file.path, isDirectory: &directory) && !directory.boolValue &&
-                    !fm.contentsEqual(atPath: file.path, andPath: destination.appendingPathComponent(name).path)
-            }
-            guard !changed.isEmpty else { return }
-            if let backup, !fm.fileExists(atPath: backup.path) { try fm.copyItem(at: destination, to: backup) }
-            // 最后写版本信息。中途失败时保留旧版本号，下次启动重试。
-            for name in changed.filter({ $0 != manifest }) + [manifest] {
-                let file = destination.appendingPathComponent(name)
-                let parent = file.deletingLastPathComponent()
-                guard parent.resolvingSymlinksInPath().path == parent.standardizedFileURL.path else {
-                    throw CocoaError(.fileWriteNoPermission)
-                }
-                try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-                try Data(contentsOf: source.appendingPathComponent(name)).write(to: file, options: .atomic)
-            }
-        }
-        try refresh(folder)
-        if let sourceKey = key(source), !sourceKey.isEmpty, key(previous) == sourceKey {
-            try refresh(previous, backup: support.appendingPathComponent("BrowserExtension.pre-IDM"))
-        }
+        try publisher.publish(from: source, to: support.appendingPathComponent("BrowserExtension"), legacy: previous)
     }
 
     /// 扩展连上 App 的记录（`Chrome.full` 这样的键 → 时间），窗口据此显示状态。不读浏览器配置文件：新版系统上会弹隐私权限框
@@ -307,7 +275,13 @@ struct BrowserSetupView: View {
             let buttonTitle = fullStatus.outdated ? L("手动更新") : (fullStatus.installed ? L("打开扩展页") : L("手动安装"))
             installCell(fullStatus, title: buttonTitle, prominent: !fullStatus.installed || fullStatus.outdated, enabled: app != nil) {
                 guard let app else { return }
-                BrowserExtension.install()
+                guard BrowserExtension.install() else {
+                    let alert = NSAlert()
+                    alert.messageText = L("未能更新浏览器扩展")
+                    alert.informativeText = L("请检查扩展目录的写入权限和文件是否被锁定，然后重试。")
+                    alert.runModal()
+                    return
+                }
                 if fullStatus.outdated || fullStatus.installed {
                     BrowserExtension.dismissReloadPrompt()
                 } else {

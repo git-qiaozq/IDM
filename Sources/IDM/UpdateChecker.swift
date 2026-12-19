@@ -3,7 +3,7 @@ import CryptoKit
 
 /// 每天最多自动检查一次 GitHub 上的最新正式版，忽略预发布版本。
 /// 有新版时在 App 里下载本机芯片对应的安装包（显示进度）→ 对 GitHub 给的 SHA-256 → 核对 bundle id、版本号和签名 →
-/// 旧版移到废纸篓、新版放回原处（没有写权限时走系统授权框） → 退出（任务先暂停）后重新打开，下载自动续上。
+/// 任务空闲后再替换应用并重新打开。没有写权限时走系统授权框。
 /// App 自己下载的文件不带隔离标记，Gatekeeper 不会拦新版
 @MainActor
 final class UpdateChecker: ObservableObject {
@@ -18,11 +18,68 @@ final class UpdateChecker: ObservableObject {
         let notes: [String]
     }
 
+    enum RestartReason: Equatable {
+        case update, language
+    }
+
     enum Phase: Equatable {
         case idle
         case checking
+        case waitingForTasks(RestartReason)
         case downloading(Double)
         case installing
+    }
+
+    /// 测试可用本机样本验证等待和取消，不替换正在运行的应用。
+    struct Delivery {
+        var download: @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> URL = UpdateChecker.download
+        var prepare: @Sendable (URL, Release) throws -> URL = UpdateChecker.prepare
+        var replaceAndReopen: @MainActor (URL) throws -> Void = { app in
+            try UpdateChecker.swapAndRelaunch(with: app)
+            QuitCoordinator.terminateForRelaunch()
+        }
+    }
+
+    private let delivery: Delivery
+    var hasBlockingWork: @MainActor () -> Bool = { false }
+    private var waitTask: Task<Void, Never>?
+    private var discardOnCancel: (() -> Void)?
+
+    init(delivery: Delivery = Delivery()) {
+        self.delivery = delivery
+    }
+
+    /// 语言切换和更新共用一个等待位置。检查和实际切换都在主线程连续完成。
+    private func whenIdle(_ reason: RestartReason, discard: (() -> Void)? = nil,
+                          perform: @escaping @MainActor () -> Void) {
+        guard hasBlockingWork() else { perform(); return }
+        phase = .waitingForTasks(reason)
+        discardOnCancel = discard
+        waitTask = Task { [weak self] in
+            while self?.hasBlockingWork() == true {
+                do { try await Task.sleep(for: .milliseconds(300)) }
+                catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.waitTask = nil
+            self.discardOnCancel = nil
+            self.phase = .idle
+            perform()
+        }
+    }
+
+    func cancelWaiting() {
+        guard case .waitingForTasks = phase else { return }
+        waitTask?.cancel()
+        waitTask = nil
+        discardOnCancel?()
+        discardOnCancel = nil
+        phase = .idle
+    }
+
+    func reopenForLanguage(_ reopen: @escaping @MainActor () -> Void) {
+        guard phase == .idle else { return }
+        whenIdle(.language, perform: reopen)
     }
 
     @Published private(set) var available: Release?
@@ -215,8 +272,11 @@ final class UpdateChecker: ObservableObject {
 
     /// The menu's 检查更新…: asks now and says what it found.
     func checkFromMenu() {
+        guard phase == .idle else { return }
+        phase = .checking
         Task {
             let release = await check()
+            phase = .idle
             if let release, Self.isNewer(release.version, than: AppInfo.version) {
                 offer(release)
             } else {
@@ -273,7 +333,7 @@ final class UpdateChecker: ObservableObject {
             if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
             return
         }
-        var text = release.asset == nil ? String(localized: "当前版本 \(AppInfo.version)。暂时无法获取自动更新所需的安装包信息，请检查网络或代理设置后重试。") : String(localized: "当前版本 \(AppInfo.version)。下载完成后自动更新并重新打开；正在下载的任务会先暂停，重新打开后继续。")
+        var text = release.asset == nil ? String(localized: "当前版本 \(AppInfo.version)。暂时无法获取自动更新所需的安装包信息，请检查网络或代理设置后重试。") : String(localized: "当前版本 \(AppInfo.version)。IDM 将等待任务完成后更新并重新打开。等待期间可取消。")
         if !release.notes.isEmpty {
             text += "\n\n" + release.notes.prefix(6).map { "• " + $0 }.joined(separator: "\n")
         }
@@ -291,16 +351,24 @@ final class UpdateChecker: ObservableObject {
 
     func install(_ release: Release) {
         guard !AppInfo.isDev, phase == .idle, let asset = release.asset else { return }
+        whenIdle(.update) { [weak self] in
+            self?.downloadAndPrepare(release, asset: asset)
+        }
+    }
+
+    private func downloadAndPrepare(_ release: Release, asset: URL) {
         phase = .downloading(0)
-        Task {
+        Task { [self] in
             do {
-                let zip = try await Self.download(asset) { fraction in
+                let zip = try await delivery.download(asset) { [weak self] fraction in
                     Task { @MainActor [weak self] in
                         if case .downloading = self?.phase { self?.phase = .downloading(fraction) }
                     }
                 }
+                defer { try? FileManager.default.removeItem(at: zip) }
                 phase = .installing
-                let app = try await Task.detached { try Self.prepare(zip, release: release) }.value
+                let prepare = delivery.prepare
+                let app = try await Task.detached { try prepare(zip, release) }.value
                 installPrepared(app)
             } catch {
                 let wasDownloading: Bool
@@ -322,10 +390,24 @@ final class UpdateChecker: ObservableObject {
 
     /// 下载和校验完成后复用已解压的应用，安装失败不再让用户重复下载。
     private func installPrepared(_ app: URL) {
+        // 在下载、解压或用户选择重试期间都可能新开任务。替换前必须再检查一次。
+        whenIdle(.update, discard: { Self.discardPrepared(app) }) { [weak self] in
+            self?.replacePrepared(app)
+        }
+    }
+
+    private static func discardPrepared(_ app: URL) {
+        let folder = app.deletingLastPathComponent()
+        guard app.lastPathComponent == "IDM.app", folder.lastPathComponent.hasPrefix("idm-update-"),
+              folder.deletingLastPathComponent().standardizedFileURL.path ==
+                FileManager.default.temporaryDirectory.standardizedFileURL.path else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func replacePrepared(_ app: URL) {
         do {
             phase = .installing
-            try Self.swapAndRelaunch(with: app)
-            QuitCoordinator.terminateForRelaunch()
+            try delivery.replaceAndReopen(app)
         } catch {
             phase = .idle
             let alert = NSAlert()
@@ -343,6 +425,7 @@ final class UpdateChecker: ObservableObject {
             let response = alert.runModal()
             if response == .alertFirstButtonReturn { installPrepared(app) }
             else if response == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([app]) }
+            else { Self.discardPrepared(app) }
         }
     }
 
@@ -375,7 +458,9 @@ final class UpdateChecker: ObservableObject {
             guard hash == digest.dropFirst("sha256:".count).lowercased() else { throw UpdateError(L("下载的文件不完整或已损坏。")) }
         }
         let folder = FileManager.default.temporaryDirectory.appending(path: "idm-update-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        var prepared = false
+        defer { if !prepared { try? FileManager.default.removeItem(at: folder) } }
         guard run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path]) else { throw UpdateError(L("无法解压下载的文件。")) }
         let apps = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         guard let app = apps.first(where: { $0.pathExtension == "app" }), let bundle = Bundle(url: app),
@@ -386,6 +471,7 @@ final class UpdateChecker: ObservableObject {
         }
         guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]) else { throw UpdateError(L("新版本的签名校验未通过。")) }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
+        prepared = true
         return app
     }
 

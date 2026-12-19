@@ -376,6 +376,13 @@ private struct UpdateBadge: View {
                 ProgressView().controlSize(.mini)
                 Text("正在检查").fixedSize()
             }
+        case .waitingForTasks(let reason):
+            Button { checker.cancelWaiting() } label: {
+                Label(reason == .update ? L("等待升级") : L("等待重启"), systemImage: "xmark.circle")
+                    .font(.system(size: 12)).fixedSize()
+            }
+            .help(L("任务完成后继续，点按取消等待"))
+            .accessibilityLabel(L("取消等待"))
         case .downloading(let fraction):
             HStack(spacing: 6) {
                 ProgressView(value: fraction).frame(width: 54).tint(Theme.tint)
@@ -396,7 +403,7 @@ private struct UpdateBadge: View {
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Capsule().fill(Theme.tint.opacity(0.14)))
                 }
-                .help(AppInfo.isDev ? L("查看发布说明") : String(localized: "升级到 \(checker.available?.version ?? "新版本")：自动下载安装并重新打开，下载中的任务会先暂停，重新打开后继续"))
+                .help(AppInfo.isDev ? L("查看发布说明") : String(localized: "升级到 \(checker.available?.version ?? "新版本")，任务完成后自动安装并重新打开"))
             } else {
                 EmptyView()
             }

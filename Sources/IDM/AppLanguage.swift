@@ -38,14 +38,26 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         else { UserDefaults.standard.removeObject(forKey: Self.key) }
     }
 
-    /// 问用户要不要现在重开。退出时下载中的任务会暂停，重开后继续（和升级走同一条路）
-    @MainActor static func askToReopen() {
+    /// 语言已经保存。取消等待时不打断任务，设置在下一次正常启动时生效。
+    @MainActor static func askToReopen(using checker: UpdateChecker) {
+        if checker.phase == .waitingForTasks(.language) { checker.cancelWaiting() }
         let alert = NSAlert()
         alert.messageText = L("需要重新打开才能切换语言")
-        alert.informativeText = L("下载中的任务会先暂停，重新打开后继续。")
-        alert.addButton(withTitle: L("立即重新打开"))
+        alert.informativeText = L("语言设置已保存，将在下次打开 IDM 时生效。")
+        guard checker.phase == .idle else {
+            alert.addButton(withTitle: L("好"))
+            alert.runModal()
+            return
+        }
+        let busy = checker.hasBlockingWork()
+        if busy { alert.informativeText += "\n" + L("IDM 会等任务完成后再重新打开。等待期间可取消。") }
+        alert.addButton(withTitle: busy ? L("任务完成后重新打开") : L("立即重新打开"))
         alert.addButton(withTitle: L("稍后"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        checker.reopenForLanguage(reopen)
+    }
+
+    @MainActor private static func reopen() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open \"$2\"",

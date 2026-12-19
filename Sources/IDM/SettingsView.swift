@@ -218,7 +218,7 @@ struct SettingsView: View {
                 Picker("语言", selection: $language) {
                     ForEach(AppLanguage.allCases) { Text(verbatim: $0.label).tag($0) }
                 }
-                .onChange(of: language) { _, new in new.save(); AppLanguage.askToReopen() }
+                .onChange(of: language) { _, new in new.save(); AppLanguage.askToReopen(using: store.updates) }
                 UpdateToggle(checker: store.updates)
             }
             }
@@ -596,6 +596,11 @@ struct SettingsView: View {
 private struct UpdateToggle: View {
     @ObservedObject var checker: UpdateChecker
     var body: some View {
+        if case .waitingForTasks(let reason) = checker.phase {
+            LabeledContent(reason == .update ? L("任务完成后升级") : L("任务完成后重新打开")) {
+                Button("取消等待") { checker.cancelWaiting() }
+            }
+        }
         SettingsToggle("自动检查更新", isOn: $checker.automatic,
                        help: "每天最多访问一次 GitHub 查询最新版本，不上传任何数据")
     }

@@ -109,8 +109,14 @@ struct LegacyMigrationTests {
             let prior = old.appendingPathComponent("BrowserExtension")
             let fresh = target.appendingPathComponent("BrowserExtension")
             func fixture(_ dir: URL, key: String, version: String) throws {
-                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                try Data("{\"key\":\"\(key)\",\"version\":\"\(version)\"}".utf8).write(to: dir.appendingPathComponent("manifest.json"))
+                if !fm.fileExists(atPath: dir.path) {
+                    try fm.copyItem(at: ExtensionPublisherTests.source, to: dir)
+                }
+                let path = dir.appendingPathComponent("manifest.json")
+                var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
+                manifest["version"] = version
+                manifest["key"] = key
+                try JSONSerialization.data(withJSONObject: manifest).write(to: path)
                 try Data(version.utf8).write(to: dir.appendingPathComponent("background.js"))
             }
             func installed(_ dir: URL) throws -> String {

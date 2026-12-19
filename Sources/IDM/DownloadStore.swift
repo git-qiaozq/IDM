@@ -1387,6 +1387,19 @@ final class DownloadStore: ObservableObject {
 
     let updates = UpdateChecker()
 
+    /// 重启前也检查还没出现在任务列表里的解析、提交、转写和导出。
+    private var hasWorkBeforeRestart: Bool {
+        if videoRunner.processingSubtitles || !manualSubtitleTasks.isEmpty || !localProcessingByPath.isEmpty ||
+            !burningSubtitlePaths.isEmpty ||
+            !embeddedChineseExports.isEmpty || !pending.isEmpty || !waitingForEngine.isEmpty ||
+            !readingFeishuDocuments.isEmpty || !weChatParsingShares.isEmpty || !weChatTasks.isEmpty ||
+            !removingIDs.isEmpty || !awaitingReceipts.isEmpty || WhisperModelDownloader.shared.activeModelID != nil {
+            return true
+        }
+        return videoJobs.contains { $0.state == .running || $0.subtitleProcessing == true }
+            || items.contains { $0.isManagedDownload || $0.localProcessing != nil }
+    }
+
     /// 预览和交互测试使用内存里的样例，不加载本机任务或启动下载服务。
     convenience init(previewItems: [Item]) {
         self.init(startServices: false)
@@ -1394,6 +1407,7 @@ final class DownloadStore: ObservableObject {
     }
 
     init(startServices: Bool = true) {
+        updates.hasBlockingWork = { [weak self] in self?.hasWorkBeforeRestart ?? true }
         guard startServices else { return }
         loadTaskRecords()
         loadVideos()
@@ -1414,7 +1428,9 @@ final class DownloadStore: ObservableObject {
         gateway = Gateway(store: self); gateway?.start()
         Task.detached { await YtDlp.ensureFresh() }
         Task.detached(priority: .utility) { _ = await MediaRuntime.ensureFFmpeg() }
-        BrowserExtension.install()
+        if !BrowserExtension.install(), notice == nil {
+            notice = L("未能更新浏览器扩展，请在设置中重试。")
+        }
         updates.checkIfDue()
         checkExtensionReloadPrompt()
         NotificationCenter.default.addObserver(forName: BrowserExtension.statusChanged, object: nil, queue: .main) { [weak self] _ in
@@ -1468,6 +1484,7 @@ final class DownloadStore: ObservableObject {
 
     /// 退出时暂停所有任务（内核不关），记下正在下的，下次打开接着下
     func shutdown() {
+        updates.cancelWaiting()
         let running = engineItems.filter { $0.isActive && $0.status != .paused && !protectedEngineIDs.contains($0.id) }.compactMap { i -> String? in
             if case .engine(let id) = i.source { return id }; return nil
         }
