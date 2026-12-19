@@ -7,7 +7,9 @@ struct VideoFailurePage: Equatable {
 
     var buttonTitle: String {
         guard let site else { return L("在浏览器打开") }
-        return String(format: L("在 %@ 打开"), L(site))
+        if site == "B 站" { return L("在 B 站打开") }
+        let format = site.first?.isASCII == true ? L("在 %@ 打开") : L("在%@打开")
+        return String(format: format, L(site))
     }
 
     init?(link: String, message: String, code: String? = nil, customDomains: [String]? = nil) {

@@ -117,7 +117,7 @@ enum Diagnostics {
             case .verification: return .verification
             case nil: break
             }
-            if any("拒绝访问", "denied access", "http error 401", "http error 403", "forbidden", "access denied") { return .rejected }
+            if any("拒绝访问", "denied access", "http error 401", "http error 403", "forbidden", "access denied", "access to the video was refused") { return .rejected }
             if any("暂时无法提供这个视频", "video unavailable", "this video is unavailable", "cannot provide this video") { return .unavailable }
             if any("需要登录", "观看权限", "私密", "sign-in", "viewing permission") { return .permission }
             if any("http error 404", "链接已过期", "not found on this server") { return .removed }

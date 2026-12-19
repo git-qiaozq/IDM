@@ -1242,7 +1242,7 @@ struct TaskRow: View {
                         Text(m)
                             .font(.system(size: 12.5))
                             .foregroundStyle(Color(red: 0.72, green: 0.34, blue: 0.22))
-                            .lineLimit(2)
+                            .lineLimit(item.failurePage == nil ? 2 : 3)
                             .fixedSize(horizontal: false, vertical: true)
                             .help(m)
                         if item.isBaidu {
@@ -1277,13 +1277,6 @@ struct TaskRow: View {
                                 .buttonStyle(.plain)
                                 .fixedSize()
                             }
-                        } else if let page = item.failurePage {
-                            Button(page.buttonTitle) { NSWorkspace.shared.open(page.url) }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.tint)
-                                .fixedSize()
-                                .help(L("在默认浏览器中打开原视频页，确认登录状态和观看权限。"))
                         } else if m.contains("设置") || m.contains("组件") || m.contains("FFmpeg") || m.contains("科学上网") || m.contains("字幕") {
                             SettingsLink {
                                 Text("打开设置")
@@ -1313,7 +1306,21 @@ struct TaskRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 3) {
                 Text(L(primary)).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).frame(height: 20)
-                if item.thunderClosed {
+                if let page = item.failurePage {
+                    Button { NSWorkspace.shared.open(page.url) } label: {
+                        HStack(spacing: 4) {
+                            Text(page.buttonTitle)
+                            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Theme.glow, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .help(L("在默认浏览器中打开原视频页，确认登录状态和观看权限。"))
+                } else if item.thunderClosed {
                     Button { store.openThunder() } label: {
                         Text("打开迅雷").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.tint)
                     }
@@ -1362,7 +1369,7 @@ struct TaskRow: View {
                 }
                 CircleIconButton(symbol: "xmark", help: item.isLive && item.status == .running ? L("取消录制并移除") : L("移除这条任务")) { store.removalTarget = item }
             }
-            .frame(width: 164, alignment: .trailing)
+            .frame(width: item.failurePage == nil ? 164 : 80, alignment: .trailing)
             .opacity(!store.isSelectingTasks && (hover.on || (selected && store.selectedIDs.count <= 1)) ? 1 : 0)
         }
         .padding(.vertical, 10).padding(.horizontal, 10)

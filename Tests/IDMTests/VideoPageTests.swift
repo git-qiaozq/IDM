@@ -59,7 +59,15 @@ struct VideoPageTests {
         #expect(youtube.url.absoluteString == "https://www.youtube.com/watch?v=abcdefghijk")
         let bilibili = "https://www.bilibili.com/video/BV1xx411c7mD?p=2"
         #expect(VideoFailurePage(link: bilibili, message: "This video requires sign-in or viewing permissions.")?.url.absoluteString == bilibili)
-        #expect(VideoFailurePage(link: bilibili, message: "HTTP Error 403")?.site == "B 站")
+        #expect(VideoFailurePage(link: bilibili, message: "HTTP Error 403")?.buttonTitle == L("在 B 站打开"))
+        #expect(VideoFailurePage(link: "https://www.xinpianchang.com/a1234", message: "Login required")?.buttonTitle
+            == String(format: L("在%@打开"), L("新片场")))
+        for message in ["Access to the video was refused. It may require signing in, or the link expired",
+                        "Access denied. Sign in or refresh the video page and try again.",
+                        "视频资源拒绝访问，可能需要登录或链接已过期；请返回网页重新侦测"] {
+            #expect(Diagnostics.Cause.classify(message) == .rejected)
+            #expect(VideoFailurePage(link: bilibili, message: message, code: "UNCLASSIFIED")?.site == "B 站")
+        }
         #expect(VideoFailurePage(link: bilibili, message: "old message", code: "VR-03")?.site == "B 站")
         let custom = VideoFailurePage(link: "https://clips.example.org/watch/1", message: "Authorization failed. Reload page.",
                                       customDomains: ["example.org"])
