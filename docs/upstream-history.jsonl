@@ -20,3 +20,4 @@
 {"date": "2026-12-19", "source": "06195fd25e6a93a91e0acb9aa22a18c7431d7868", "status": "partial", "reason": "按豆瓣预告片编号去重，不引入油管登录态同步", "title": "新增 YouTube 可选登录态重试并修复豆瓣预告片去重"}
 {"date": "2026-12-19", "source": "07fecd2a53098381436ab97c3b4292b9554bdeb5", "status": "partial", "reason": "视频重复下载重新打开任务确认窗", "title": "视频链接重复下载时弹出新建任务确认框"}
 {"date": "2026-12-19", "source": "d869f3a6431ae802e1a3934ada8e32b2e7264450", "status": "partial", "reason": "支持维密欧登录会话与站点识别", "title": "支持同步 Vimeo 登录态 Cookie 并补充中文登录提示"}
+{"date": "2026-12-19", "source": "6a25d6dbc378ccf0d301869553e53d4139f1b546", "status": "partial", "reason": "维密欧启用下载组件的浏览器兼容模式", "title": "Vimeo 下载启用 Chrome TLS 指纹模拟并修正更新日志开发版标记"}

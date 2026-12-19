@@ -931,6 +931,7 @@ final class VideoSiteRunner: @unchecked Sendable {
 
     private static func requestArguments(for url: String, headers: [String: String], cookies: URL?, freshPage: Bool = false, js: String? = nil, ffmpeg: String? = MediaRuntime.ffmpegPath) -> [String] {
         var args = ["--no-playlist", "--newline", "--no-colors", "--encoding", "utf-8"]
+        if SiteCookies.site(of: url) == "vimeo" { args += ["--impersonate", "chrome"] }
         if isYouTube(url) {
             args += ["--ignore-config", "--abort-on-unavailable-fragments"]
         } else if freshPage {
