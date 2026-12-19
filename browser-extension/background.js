@@ -149,6 +149,23 @@ function pickPlayingVideo() {
     const hit = store[id];
     if (hit) return { src: hit.url, title: hit.title || document.title };
   }
+  // 作品页优先使用当前可见播放器选定的清晰度。没有可用直链时才从同一作品的媒体信息中选最高画质。
+  if (/(^|\.)xinpianchang\.com$/i.test(location.hostname) && /^\/a\d+(?:\/|$)/.test(location.pathname)) {
+    const detail = window.__NEXT_DATA__?.props?.pageProps?.detail;
+    const title = detail?.title || document.title.replace(/\s*[-|–]\s*新片场.*$/, "").trim() || document.title;
+    const visible = [...document.querySelectorAll("video")].filter(v => area(v) > 0)
+      .sort((a,b) => Number(a.paused) - Number(b.paused) || area(b) - area(a));
+    const player = visible[0];
+    const current = [player?.currentSrc, player?.src].find(src => /^https?:\/\//i.test(src));
+    if (current) return {src: current, title};
+    const formats = detail?.video?.content?.progressive;
+    if (Array.isArray(formats) && (!detail.id || String(detail.id) === location.pathname.split("/")[1].slice(1))) {
+      const height = f => Number.parseInt(f.height || f.quality, 10) || 0;
+      const best = formats.filter(f => /^https?:\/\//i.test(f?.url))
+        .sort((a,b) => height(b) - height(a) || (b.bitrate || 0) - (a.bitrate || 0))[0];
+      if (best) return {src: best.url, title};
+    }
+  }
   const vids = [...document.querySelectorAll("video")].sort((a, b) => (b.paused ? 0 : 1e9) + area(b) - ((a.paused ? 0 : 1e9) + area(a)));
   for (const v of vids) {
     if (area(v) === 0) continue;
@@ -545,7 +562,6 @@ async function downloadVideoInTab(tab, requireVideo = false, customPage = false)
   }
   // 作品页交给应用解析，以便选择画质。整帖链接需保留多段视频，不能退回单条预览流。
   if (/^https?:\/\/(?:[\w-]+\.)*vimeo\.com\/(?:video\/)?\d+(?:[/?#]|$)/i.test(tab.url) ||
-      /^https?:\/\/(?:[\w-]+\.)*xinpianchang\.com\/a\d+(?:[/?#]|$)/i.test(tab.url) ||
       /^https?:\/\/(?:[\w-]+\.)*instagram\.com\/(?:p|reel|tv)\/[\w-]+(?:[/?#]|$)/i.test(tab.url) ||
       /^https?:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:\w+\/status|i\/web\/status)\/\d+(?:[/?#]|$)/i.test(tab.url)) {
     return requireVideo ? null : sendToApp(tab.url, tab.url, undefined, tab.id);

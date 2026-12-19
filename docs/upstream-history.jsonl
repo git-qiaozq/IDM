@@ -22,3 +22,4 @@
 {"date": "2026-12-19", "source": "d869f3a6431ae802e1a3934ada8e32b2e7264450", "status": "partial", "reason": "支持维密欧登录会话与站点识别", "title": "支持同步 Vimeo 登录态 Cookie 并补充中文登录提示"}
 {"date": "2026-12-19", "source": "6a25d6dbc378ccf0d301869553e53d4139f1b546", "status": "partial", "reason": "维密欧启用下载组件的浏览器兼容模式", "title": "Vimeo 下载启用 Chrome TLS 指纹模拟并修正更新日志开发版标记"}
 {"date": "2026-12-19", "source": "c7a03b9a5bdf7aa83a52f6508ec09f64766824be", "status": "partial", "reason": "维密欧和新片场按作品交接与画质确认", "title": "首页补齐 Vimeo 排版并修复新片场与 Vimeo 扩展下载无画质选择"}
+{"date": "2026-12-19", "source": "b4f095ff6269071c7add39462fdfb58fb2c6526a", "status": "partial", "reason": "恢复新片场浏览器提取并优选清晰度和标题", "title": "恢复新片场浏览器提取并优先选择最高清晰度与标题"}
