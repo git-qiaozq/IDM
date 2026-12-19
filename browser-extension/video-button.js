@@ -71,6 +71,9 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   }
   const button = document.createElement("button");
   button.type = "button";
+  if (/(^|\.)xinpianchang\.com$/i.test(hostName)) {
+    button.title = zh ? "优先下载当前画质，可先在播放器切换清晰度" : "Choose the quality in the player before downloading.";
+  }
   button.setAttribute("aria-live", "polite");
   button.append(
     svgNode("svg", {"viewBox": "100 100 824 824", "aria-hidden": "true"},
