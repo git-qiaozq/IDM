@@ -9,7 +9,7 @@ struct MenuBarStatusTests {
              downloaded: 0, total: 100, speed: 0, createdAt: .now, linkKey: "sample")
     }
 
-    @MainActor @Test func menuBarSpeedFormattingAndWidthStayStableAcrossRanges() {
+    @MainActor @Test func menuBarTextUsesOnlyTheWidthOfItsCurrentRange() {
         #expect(MenuBarSpeed.format(0) == "0 KB/s")
         #expect(MenuBarSpeed.format(512) == "0 KB/s")
         #expect(MenuBarSpeed.format(8_400) == "8 KB/s")
@@ -19,11 +19,19 @@ struct MenuBarStatusTests {
         #expect(MenuBarSpeed.format(1_250_000_000) == "1.25 GB/s")
 
         let idleWidth = MenuBarSpeed.statusImage(speedText: nil).size.width
-        let samples = ["0 KB/s", "8 KB/s", "850 KB/s", "1.2 MB/s", "12.4 MB/s", "125 MB/s", "1.25 GB/s"]
-        let widths = Set(samples.map { MenuBarSpeed.statusImage(speedText: $0).size.width })
-        #expect(widths.count == 1)
-        #expect((widths.first ?? 0) > idleWidth)
-        #expect(MenuBarSpeed.statusImage(speedText: "12.4 MB/s").isTemplate)
+        let sameRangeSpeed = ["11.1 MB/s", "12.4 MB/s", "88.9 MB/s"]
+        #expect(Set(sameRangeSpeed.map { MenuBarSpeed.statusImage(speedText: $0).size.width }).count == 1)
+        for prefix in ["转写", "Translating"] {
+            let labels = ["12%", "45%", "99%"].map { prefix + " " + $0 }
+            #expect(Set(labels.map { MenuBarSpeed.statusImage(speedText: $0).size.width }).count == 1)
+        }
+        let shortWidth = MenuBarSpeed.statusImage(speedText: "0 KB/s").size.width
+        let wideWidth = MenuBarSpeed.statusImage(speedText: "12.4 MB/s").size.width
+        #expect(shortWidth > idleWidth && shortWidth < wideWidth)
+        let image = MenuBarSpeed.statusImage(speedText: "12.4 MB/s")
+        #expect(image.isTemplate)
+        #expect(image === MenuBarSpeed.statusImage(speedText: "12.4 MB/s"))
+        #expect(MenuBarSpeed.statusImage(speedText: nil).isTemplate)
     }
 
     @MainActor @Test func menuBarSpeedStaysVisibleDuringZeroSpeedDipsAndHidesWhenIdle() {

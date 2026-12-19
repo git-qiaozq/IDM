@@ -25,17 +25,11 @@ extension Item.LocalProcessing {
 
 @MainActor
 enum MenuBarSpeed {
-    private static let iconHeight: CGFloat = 18
     private static let canvasHeight: CGFloat = 18
-    private static let spacing: CGFloat = 5
-    private static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-
-    private static let textSlotWidth: CGFloat = {
-        let samples = ["999 KB/s", "99.9 MB/s", "999 MB/s", "9.99 GB/s"]
-        let attrs: [NSAttributedString.Key: Any] = [.font: font]
-        let widest = samples.map { ($0 as NSString).size(withAttributes: attrs).width }.max() ?? 62
-        return ceil(widest) + 2
-    }()
+    private static let spacing: CGFloat = 3
+    private static let icon = BrandGlyph.image(height: canvasHeight)
+    private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    private static var lastImage: (text: String, image: NSImage)?
 
     static func format(_ bytesPerSecond: Int64) -> String {
         guard bytesPerSecond >= 1000 else { return "0 KB/s" }
@@ -66,12 +60,12 @@ enum MenuBarSpeed {
     }
 
     static func statusImage(speedText: String?) -> NSImage {
-        let icon = BrandGlyph.image(height: iconHeight)
         guard let speedText else { return icon }
+        if let lastImage, lastImage.text == speedText { return lastImage.image }
         let iconWidth = ceil(icon.size.width)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
         let textSize = (speedText as NSString).size(withAttributes: attrs)
-        let slotWidth = max(textSlotWidth, ceil(textSize.width) + 1)
+        let slotWidth = ceil(textSize.width) + 1
         let totalWidth = iconWidth + spacing + slotWidth
         let image = NSImage(size: NSSize(width: totalWidth, height: canvasHeight), flipped: false) { _ in
             icon.draw(in: NSRect(x: 0, y: (canvasHeight - icon.size.height) / 2,
@@ -86,6 +80,7 @@ enum MenuBarSpeed {
             return true
         }
         image.isTemplate = true
+        lastImage = (speedText, image)
         return image
     }
 }
