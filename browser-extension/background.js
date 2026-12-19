@@ -539,6 +539,9 @@ async function handoffFacebookVideo(tab, url, metadata) {
 async function downloadVideoInTab(tab, requireVideo = false, customPage = false) {
   // 名单内优先解析原始页面。避免误取预览、播放器初始化分片或之前侦测到的媒体。
   if (customPage) return sendToApp(tab.url, tab.url, undefined, tab.id, "customPage");
+  if (/^https?:\/\/movie\.douban\.com\/trailer\/\d+\/?(?:[?#]|$)/i.test(tab.url)) {
+    return requireVideo ? null : sendToApp(tab.url, tab.url, undefined, tab.id);
+  }
   // Facebook posts are handled by their exact permalink; raw feed fetches can
   // be audio-only, init chunks, or ranges from a completely different video.
   if (typeof facebookVideoSelection === "function" && facebookVideoSelection(tab.url).facebook) {

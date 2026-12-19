@@ -835,6 +835,12 @@ final class VideoSiteRunner: @unchecked Sendable {
         first.stage = .preparing
         update(first)
         let state = JobState(first)
+        if first.thumbnailURL == nil, let page = URL(string: job.url), page.host?.lowercased() == "movie.douban.com",
+           page.path.range(of: #"^/trailer/[0-9]+/?$"#, options: .regularExpression) != nil {
+            Self.fetchDoubanThumbnail(for: page) { url in
+                if let current = state.apply("SDCOVER " + url) { update(current) }
+            }
+        }
         guard let bin = downloader() else {
             update(state.fail(L("视频下载组件不可用，请重新安装应用后重试")))
             return
@@ -944,6 +950,40 @@ final class VideoSiteRunner: @unchecked Sendable {
             args += ["--no-js-runtimes", "--js-runtimes", js]
         }
         return args
+    }
+
+    static func doubanThumbnailURL(in html: String) -> String? {
+        let patterns = [
+            #""thumbnailUrl"\s*:\s*"(https?:\\?/\\?/[^"]+)""#,
+            #"https?://img\d+\.doubanio\.com/img/trailer/[^"'\s<>]+"#,
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)) else { continue }
+            let captureIndex = match.numberOfRanges > 1 ? 1 : 0
+            guard let range = Range(match.range(at: captureIndex), in: html) else { continue }
+            let raw = html[range].replacingOccurrences(of: #"\/"#, with: "/")
+            if let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased()),
+               url.host?.lowercased().hasSuffix(".doubanio.com") == true, url.user == nil, url.password == nil {
+                return url.absoluteString
+            }
+        }
+        return nil
+    }
+
+    private static func fetchDoubanThumbnail(for page: URL, ready: @escaping @Sendable (String) -> Void) {
+        var req = URLRequest(url: page, timeoutInterval: 8)
+        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+        req.setValue("https://movie.douban.com/", forHTTPHeaderField: "Referer")
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = LocalProxy.sessionDictionary(for: page.absoluteString)
+        let session = URLSession(configuration: config)
+        session.dataTask(with: req) { data, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
+                  let html = String(data: data, encoding: .utf8), let thumbnail = doubanThumbnailURL(in: html) else { return }
+            ready(thumbnail)
+        }.resume()
+        session.finishTasksAndInvalidate()
     }
 
     /// 返回 false 时由调用者重新提取一次签名地址；成品由正常完成流程处理。
@@ -1749,7 +1789,14 @@ final class JobState: @unchecked Sendable {
                 }
                 return nil
             }
-            else if line.hasPrefix("SDTHUMB ") { let t = String(line.dropFirst(8)); job.thumbnailURL = t == "NA" ? nil : t }
+            else if line.hasPrefix("SDCOVER ") {
+                guard job.state == .running, job.thumbnailURL == nil else { return nil }
+                job.thumbnailURL = String(line.dropFirst(8))
+            }
+            else if line.hasPrefix("SDTHUMB ") {
+                let t = String(line.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty && t != "NA" { job.thumbnailURL = t }
+            }
             else if line.hasPrefix("SDISLIVE ") {
                 let flag = String(line.dropFirst(9)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if flag == "true" {
