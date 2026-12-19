@@ -15,3 +15,4 @@
 {"date": "2026-12-19", "source": "14020b1f97971c5cf038a77446739d9d91e05081", "status": "partial", "reason": "补充字幕归档与原文导出、发布页安装包直接接管，保留此前的百度断点修复", "title": "发布 1.0.12：下载暂停、网盘续传与字幕体验"}
 {"date": "2026-12-19", "source": "1a1530cd058407ac929743ce0c388125f1209bbc", "status": "partial", "reason": "字幕服务和命名判断不依赖界面语言", "title": "避免切换界面语言影响下载与字幕判断"}
 {"date": "2026-12-19", "source": "9fc03f984f49f169dcd4c6e366815ed31a124053", "status": "partial", "reason": "多视频下载按序号防止重名", "title": "修复 X 与 Instagram 多视频重名漏下问题并补齐 X 悬停按钮与扩展开关"}
+{"date": "2026-12-19", "source": "d24c1b318100088f1416d9160d46f71e1b27aedd", "status": "partial", "reason": "为合集内的视频应用智能命名", "title": "修复 X 与 Instagram 多视频合集未应用智能命名并加固 X 悬停判断"}

@@ -1008,6 +1008,15 @@ final class VideoSiteRunner: @unchecked Sendable {
             } else { requested = [] }
         }
 
+        // 下载器也会回报已存在的成品。整理合集不能移动用户原有的文件。
+        func isNewOutput(_ path: String) -> Bool {
+            let file = URL(fileURLWithPath: path).standardizedFileURL
+            if file.deletingLastPathComponent() == root {
+                return !existing.contains(file.lastPathComponent.lowercased())
+            }
+            return isNewFolder(for: file)
+        }
+
         func isNewFolder(for video: URL) -> Bool {
             let folder = video.deletingLastPathComponent()
             guard folder.deletingLastPathComponent().standardizedFileURL == root,
@@ -1046,8 +1055,8 @@ final class VideoSiteRunner: @unchecked Sendable {
             "--progress-template", "download:SDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.fragment_index)s %(progress.fragment_count)s %(progress.status)s %(progress.total_bytes_estimate)s",
         ]
         let translates = state.requestsTranslation
-        let scope = translates ? SubtitleDownloadScope(root: rootDir, arguments: args) : nil
-        if translates { progress.append("--no-overwrites") }
+        let scope = translates || state.isSocialPost ? SubtitleDownloadScope(root: rootDir, arguments: args) : nil
+        if translates || state.isSocialPost { progress.append("--no-overwrites") }
         let result = try run(bin, progress + args, id: id, state: state, output: { line in
             if let job = state.apply(line) { update(job) }
         })
@@ -1060,7 +1069,12 @@ final class VideoSiteRunner: @unchecked Sendable {
         if finished.state == .done && (VideoSmartNamer.isXPost(finished.url) || finished.site == "Instagram"),
            state.allCompletedFilePaths.count > 1 {
             guard lock.withLock({ transfers[id]?.cancelled == false }) else { throw CancellationError() }
-            if let grouped = Self.bundlePostFiles(state.allCompletedFilePaths, title: finished.title, root: rootDir) {
+            let smartStem = VideoSmartNamer.smartFileStem(rawTitle: finished.title, url: finished.url, config: subtitleConfig)
+            guard lock.withLock({ transfers[id]?.cancelled == false }) else { throw CancellationError() }
+            let bundleTitle = smartStem ?? finished.title
+            let outputs = state.allCompletedFilePaths
+            if let scope, outputs.allSatisfy(scope.isNewOutput),
+               let grouped = Self.bundlePostFiles(outputs, title: bundleTitle, root: rootDir, renameItems: smartStem != nil) {
                 finished.filePath = grouped.folder.path
                 finished.title = grouped.folder.lastPathComponent
                 finished.total = grouped.size
@@ -1078,7 +1092,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             }
         }
         let freshFolder = finished.filePath.map { scope?.isNewFolder(for: URL(fileURLWithPath: $0)) == true } ?? false
-        let canRename = !translates || freshFolder
+        let canRename = (!translates || freshFolder) && (!state.isSocialPost || finished.filePath.map { scope?.isNewOutput($0) == true } == true)
         // Only rename the newly verified output; retain the identity used to prevent cross-post reuse.
         if canRename, finished.state == .done, finished.site == "Facebook", let path = finished.filePath {
             if VideoSmartNamer.facebookTitleNeedsLookup(finished.title, url: finished.url),
@@ -1290,11 +1304,13 @@ final class VideoSiteRunner: @unchecked Sendable {
         return true
     }
 
-    static func bundlePostFiles(_ paths: [String], title: String, root: URL) -> (folder: URL, size: Int64)? {
+    static func bundlePostFiles(_ paths: [String], title: String, root: URL, renameItems: Bool = false) -> (folder: URL, size: Int64)? {
         let fm = FileManager.default
         let root = root.resolvingSymlinksInPath()
         let scopedPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        let urls = Array(Set(paths)).sorted().map { URL(fileURLWithPath: $0) }
+        var seen = Set<String>()
+        let orderedPaths = paths.filter { seen.insert($0).inserted }
+        let urls = orderedPaths.map { URL(fileURLWithPath: $0) }
         guard urls.count > 1 else { return nil }
         var size: Int64 = 0
         for url in urls {
@@ -1316,13 +1332,14 @@ final class VideoSiteRunner: @unchecked Sendable {
             }
             var moved: [(URL, URL)] = []
             do {
-                for file in urls {
-                    let name = file.lastPathComponent
-                    let base = file.deletingPathExtension().lastPathComponent
+                for (index, file) in urls.enumerated() {
+                    let ext = file.pathExtension
+                    let base = renameItems ? "\(stem) - \(index + 1)" : file.deletingPathExtension().lastPathComponent
+                    let name = ext.isEmpty ? base : "\(base).\(ext)"
                     var destination = folder.appendingPathComponent(name)
                     var serial = 2
                     while fm.fileExists(atPath: destination.path) {
-                        destination = folder.appendingPathComponent("\(base) (\(serial)).\(file.pathExtension)")
+                        destination = folder.appendingPathComponent(ext.isEmpty ? "\(base) (\(serial))" : "\(base) (\(serial)).\(ext)")
                         serial += 1
                     }
                     try fm.moveItem(at: file, to: destination)
@@ -1659,6 +1676,7 @@ final class JobState: @unchecked Sendable {
     private let lock = NSLock()
 
     var currentFilePath: String? { lock.withLock { job.filePath } }
+    var isSocialPost: Bool { lock.withLock { VideoSmartNamer.isXPost(job.url) || job.site == "Instagram" } }
     var requestsTranslation: Bool { lock.withLock { job.options?.subtitleMode == .translate } }
     var allCompletedFilePaths: [String] { lock.withLock { completedFilePaths } }
     var plannedDestination: String? { lock.withLock { plannedFilePath } }

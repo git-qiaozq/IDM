@@ -220,6 +220,30 @@ struct VideoSiteTests {
         #expect(igTemplate == "%(title).80s%(playlist_index& - |)s%(playlist_index|)s.%(ext)s")
         #expect(ytTemplate == "%(title).80s.%(ext)s")
     }
+
+    @Test func bundlePostFilesRenamesInnerVideosUsingCleanFolderTitle() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let first = root.appendingPathComponent("raw-very-long-1.mp4")
+        let second = root.appendingPathComponent("raw-very-long-2.mp4")
+        try Data("clip1".utf8).write(to: first)
+        try Data("clip2".utf8).write(to: second)
+
+        let grouped = try #require(VideoSiteRunner.bundlePostFiles(
+            [first.path, second.path],
+            title: "测试合集 - 示例作者",
+            root: root,
+            renameItems: true
+        ))
+        #expect(grouped.folder.lastPathComponent == "测试合集 - 示例作者")
+        let names = try FileManager.default.contentsOfDirectory(atPath: grouped.folder.path).sorted()
+        #expect(names == [
+            "测试合集 - 示例作者 - 1.mp4",
+            "测试合集 - 示例作者 - 2.mp4",
+        ])
+    }
 }
 
 extension VideoSiteTests {
