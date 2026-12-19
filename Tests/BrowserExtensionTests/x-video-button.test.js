@@ -65,10 +65,11 @@ function setup(page = feed, resources = []) {
       observe() {}
       disconnect() {}
     },
+    getComputedStyle: node => node.style || {},
     performance: { getEntriesByType: () => resources.map(name => ({ name })) },
     innerWidth: 1200, innerHeight: 800, addEventListener() {}, clearTimeout, setTimeout() {}
   });
-  return { observe, document, location, article, child, time, slot, video, button, requests, messages, sender, send,
+  return { host, observe, document, location, article, child, time, slot, video, button, requests, messages, sender, send,
     hover: () => move({ clientX: 90, clientY: 110, composedPath: () => [video] }),
     click: (isTrusted = true) => button.click({ isTrusted, preventDefault() {}, stopPropagation() {} })
   };
@@ -342,5 +343,24 @@ test('外层卡片封面须唯一，播放器直接地址与封面矛盾时不�
     await h.click();
     assert.equal(h.requests.length, 1);
     assert.equal(h.requests[0][6], kind === 'one' ? master : undefined);
+  }
+});
+
+test('X 横向轮播用文章和裁剪容器的交集定位，裁掉的播放器不响应', () => {
+  for (const right of [250, 75, 1100]) {
+    const h = setup();
+    h.slot.style = {overflowX:'hidden'};
+    h.slot.getBoundingClientRect = () => ({left:40,right,top:0,bottom:650});
+    h.article.tagName = 'ARTICLE';
+    h.article.getBoundingClientRect = () => ({left:40,right:310,top:90,bottom:600});
+    h.video.getBoundingClientRect = () => ({left:10,right:1050,top:55,bottom:640,width:1040,height:585});
+    h.hover();
+    if (right === 75) {
+      assert.notEqual(h.host.style.display, 'block');
+    } else {
+      assert.equal(h.host.style.display, 'block');
+      assert.equal(h.host.style.left, Math.min(right,310) - 12 + 'px');
+      assert.equal(h.host.style.top, '102px');
+    }
   }
 });

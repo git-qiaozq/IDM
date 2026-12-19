@@ -350,19 +350,45 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     return ids.size === 1 ? [...ids][0] : null;
   }
 
+  // X 横向轮播会将宽播放器裁在卡片内。命中和定位使用同一可见区域。
+  function visibleRect(el, base) {
+    if (!isX) return base;
+    let left = base.left, top = base.top, right = base.right, bottom = base.bottom;
+    let cur = el.parentElement;
+    for (let i = 0; cur && i < 12; i++, cur = cur.parentElement) {
+      if (cur === document.body || cur === document.documentElement) break;
+      const st = getComputedStyle(cur);
+      const clipX = /^(hidden|clip|scroll|auto)$/.test(st.overflowX);
+      const clipY = /^(hidden|clip|scroll|auto)$/.test(st.overflowY);
+      const isArticle = cur.tagName === "ARTICLE";
+      if (!clipX && !clipY && !isArticle) continue;
+      const cr = cur.getBoundingClientRect();
+      if (clipX || isArticle) { left = Math.max(left, cr.left); right = Math.min(right, cr.right); }
+      if (clipY || isArticle) { top = Math.max(top, cr.top); bottom = Math.min(bottom, cr.bottom); }
+    }
+    left = Math.max(left, 0);
+    top = Math.max(top, 0);
+    right = Math.min(right, innerWidth);
+    bottom = Math.min(bottom, innerHeight);
+    return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  }
+
   function largeVideoAt(x, y) {
     // 放大播放器盖在信息流上方时，不能选到后面的原页面视频。
     const dialog = isX && document.elementFromPoint(x, y)?.closest?.('[role="dialog"]');
     for (const v of (dialog || document).querySelectorAll("video")) {
-      const r = v.getBoundingClientRect();
-      if (isHeroBackgroundVideo(v, r)) continue;
+      const base = v.getBoundingClientRect();
+      if (isHeroBackgroundVideo(v, base)) continue;
+      if (x < base.left || x > base.right || y < base.top || y > base.bottom) continue;
+      const r = visibleRect(v, base);
+      if (isX && (r.width < size + 24 || r.height < size + 12)) continue;
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
       if (isYouTube) {
         const id = youtubeTarget(v);
         if (id === null) continue;
         if (id && r.width >= 240 && r.height >= 135) return v;
       }
-      if (isLargeEnough(r)) return v;
+      if (isLargeEnough(base)) return v;
     }
     return null;
   }
@@ -385,7 +411,9 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
 
   function place() {
     if (!video?.isConnected) return hide(true);
-    const r = video.getBoundingClientRect();
+    const base = video.getBoundingClientRect();
+    const r = visibleRect(video, base);
+    if (isX && r.width < size + 24) return hide(true);
     if (isYouTube && (previewID === null || previewID !== youtubeTarget(video))) return hide(true);
     const preview = isYouTube && previewID && r.width >= 240 && r.height >= 135;
     const clip = customPage || isYouTube || isX;
@@ -400,7 +428,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
         top = Math.max(top, bar.bottom + 12);
       }
     }
-    if ((!preview && !isLargeEnough(r)) || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
+    if ((!preview && !isLargeEnough(base)) || (!clip && r.top < 0) || top > innerHeight - 48 || r.bottom < top + size || anchorX < 0 || anchorX > innerWidth) {
       return hide(true);
     }
     const left = useLeft ? anchorX : anchorX - size;
