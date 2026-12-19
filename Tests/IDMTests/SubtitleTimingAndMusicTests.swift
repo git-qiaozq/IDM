@@ -78,13 +78,7 @@ struct SubtitleTimingAndMusicTests {
         ]
         for (name, location) in rows {
             let source = try String(contentsOf: downloads.appendingPathComponent(location), encoding: .utf8)
-            let old = SubtitlePolisher.parseASSPlainText(source).map { event in
-                var cue = event
-                let parts = event.text.split(separator: "\n", maxSplits: 1).map(String.init)
-                cue.text = parts[0]
-                if parts.count == 2 { cue.secondaryText = parts[1] }
-                return cue
-            }
+            let old = SubtitlePolisher.parseASSCues(source)
             let clean = SubtitlePolisher.prepareTranslationCues(old, resolveRollingOverlap: true)
             let rendered = SubtitlePolisher.renderASS(clean, bilingual: true, allowCombinedText: false)
             let wrote = try #require(rendered.data(using: .utf8))

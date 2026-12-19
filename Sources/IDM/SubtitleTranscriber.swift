@@ -192,6 +192,25 @@ enum SubtitleTranscriber {
         return Tools(ffmpeg: ffmpeg, whisper: whisper, model: model)
     }
 
+    /// 新版 whisper-cli 默认开启 Flash Attention，会静默关闭 DTW。旧版只提供开启选项。
+    /// 在当前任务的私有目录里读取帮助，兼容写到标准错误的版本，避免重复转写整段音频。
+    static func wordTimingArguments(for tools: Tools, in work: URL) -> [String] {
+        guard let preset = dtwModelName(for: tools.model) else { return [] }
+        let timing = ["-dtw", preset]
+        let file = work.appendingPathComponent("whisper-help")
+        guard FileManager.default.createFile(atPath: file.path, contents: nil),
+              let output = try? FileHandle(forUpdating: file) else { return timing }
+        defer { try? output.close() }
+        guard MediaToolIntegrity.run(URL(fileURLWithPath: tools.whisper), ["--help"],
+                                     output: output, errorOutput: output, timeout: 3) != nil,
+              (try? output.seek(toOffset: 0)) != nil,
+              let data = try? output.read(upToCount: 64 * 1024) else { return timing }
+        let options = String(decoding: data, as: UTF8.self).split { $0.isWhitespace || $0 == "," }
+        if options.contains("-nfa") { return timing + ["-nfa"] }
+        if options.contains("--no-flash-attn") { return timing + ["--no-flash-attn"] }
+        return timing
+    }
+
     static func transcribe(
         _ video: URL,
         tools: Tools,
@@ -209,13 +228,12 @@ enum SubtitleTranscriber {
         if allowChinese && isSilentPCM16Wave(wav) { return .noSpeech }
         let output = work.appendingPathComponent("transcript")
         // -mc 0 禁用跨段文本上下文，-sns 抑制非语音 token，防止纯音乐/静音段无限复读上一句；
-        // -sow 按词切分；-dtw 启用动态时间规整（DTW）并输出完整 JSON (-ojf)，
-        // 因为 whisper-cli 只把词级精确 t_dtw 写进 -ojf JSON、不会自动回写 .srt 段时间戳，
-        // 所以下面直接基于 t_dtw 重建每条字幕的起止时间（并按 ≥1 秒停顿自动断段），彻底消除提前 2–7 秒出字。
-        var whisperArgs = ["-m", tools.model, "-f", wav.path, "-l", "auto", "-mc", "0", "-sns", "-sow", "-pp", "-osrt", "-ojf", "-of", output.path]
-        if let dtw = dtwModelName(for: tools.model) {
-            whisperArgs += ["-dtw", dtw]
-        }
+        // 逐词时间只写入完整 JSON，保留 SRT 供未对齐的模型回退。
+        guard !isCancelled() else { throw CancellationError() }
+        let timing = wordTimingArguments(for: tools, in: work)
+        guard !isCancelled() else { throw CancellationError() }
+        let whisperArgs = ["-m", tools.model, "-f", wav.path, "-l", "auto", "-mc", "0", "-sns", "-sow", "-pp"]
+            + timing + ["-osrt", "-ojf", "-of", output.path]
         guard try run(tools.whisper, whisperArgs),
               let srt = try? Data(contentsOf: output.appendingPathExtension("srt")),
               let text = String(data: srt, encoding: .utf8) else { return nil }
@@ -285,7 +303,7 @@ enum SubtitleTranscriber {
 
     /// 从 whisper-cli `-ojf` 完整 JSON 中提取每个词的 `t_dtw`（10ms 为单位）精确时间轴，
     /// 解决 whisper-cli 生成的 `.srt` 仍使用粗糙段级时间、导致字幕在静音段提前 2–7 秒出现的问题。
-    /// 若段内出现 ≥ 1 秒的明显停顿，自动拆分为两条字幕；若 JSON 不含有效 `t_dtw`，返回 nil 回退原 SRT。
+    /// 段内停顿达到 1.5 秒时自动拆分。若 JSON 不含有效时间，返回 nil 回退原 SRT。
     static func cuesFromWhisperJSON(_ data: Data) -> [SubtitlePolisher.Cue]? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let segments = root["transcription"] as? [[String: Any]], !segments.isEmpty

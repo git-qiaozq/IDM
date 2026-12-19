@@ -30,13 +30,13 @@ enum SubtitleASSAudit {
             let text = String(columns[9])
             // Width-driven line breaks are deliberate; the language switch
             // stays unique and both styles keep their original font geometry.
-            let languages = text.components(separatedBy: #"\N{\rSecondary}"#)
+            let languages = text.components(separatedBy: SubtitlePolisher.assLanguageBreak)
             let distorted = scale.matches(in: text, range: NSRange(text.startIndex..., in: text)).contains { hit in
                 guard let r = Range(hit.range(at: 1), in: text), let value = Int(text[r]) else { return false }
                 return value != 100
             }
             if languages.count != 2 || languages.contains(where: { text in
-                let wrapped = text.components(separatedBy: #"\N"#)
+                let wrapped = text.replacingOccurrences(of: #"\n"#, with: #"\N"#).components(separatedBy: #"\N"#)
                 return wrapped.count > 2 || wrapped.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             })
                 || distorted

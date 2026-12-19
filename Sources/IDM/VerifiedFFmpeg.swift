@@ -38,12 +38,13 @@ enum MediaToolIntegrity {
     }
 
     /// 版本检查只取首行，避免工具挂起阻塞应用。解压时直接写独立临时文件。
-    static func run(_ executable: URL, _ arguments: [String], output: FileHandle? = nil, timeout: Int = 12) -> String? {
+    static func run(_ executable: URL, _ arguments: [String], output: FileHandle? = nil,
+                    errorOutput: FileHandle? = nil, timeout: Int = 12) -> String? {
         let p = Process(), pipe = Pipe(), done = DispatchSemaphore(value: 0)
         p.executableURL = executable; p.arguments = arguments
         p.environment = ["PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": NSTemporaryDirectory(),
                          "TMPDIR": NSTemporaryDirectory(), "PYTHONNOUSERSITE": "1"]
-        p.standardInput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice; p.standardError = errorOutput ?? FileHandle.nullDevice
         if let output { p.standardOutput = output } else { p.standardOutput = pipe }
         p.terminationHandler = { _ in done.signal() }
         guard (try? p.run()) != nil else { return nil }

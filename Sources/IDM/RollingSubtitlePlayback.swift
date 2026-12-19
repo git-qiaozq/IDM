@@ -133,13 +133,14 @@ enum RollingSubtitlePlayback {
     }
 
     static func audioWords(for media: URL, tools: SubtitleTranscriber.Tools, durationMs: Int) async -> [Word] {
-        guard (1...360_000).contains(durationMs),
-              let dtw = SubtitleTranscriber.dtwModelName(for: tools.model) else { return [] }
+        guard (1...360_000).contains(durationMs), !Task.isCancelled else { return [] }
         let task = Task.detached(priority: .userInitiated) { () -> [Word] in
             let fm = FileManager.default
             let work = fm.temporaryDirectory.appendingPathComponent("shandian-align-" + UUID().uuidString, isDirectory: true)
             guard (try? fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else { return [] }
             defer { try? fm.removeItem(at: work) }
+            let timing = SubtitleTranscriber.wordTimingArguments(for: tools, in: work)
+            guard !timing.isEmpty, !Task.isCancelled else { return [] }
             func run(_ executable: String, _ args: [String], timeout: TimeInterval) -> Bool {
                 guard !Task.isCancelled else { return false }
                 let p = Process()
@@ -158,7 +159,8 @@ enum RollingSubtitlePlayback {
             let wav = work.appendingPathComponent("audio.wav")
             guard run(tools.ffmpeg, ["-nostdin","-v","error","-i",media.path,"-map","0:a:0","-vn","-t","360","-ac","1","-ar","16000","-c:a","pcm_s16le",wav.path],timeout: 15) else { return [] }
             let transcript = work.appendingPathComponent("audio")
-            guard run(tools.whisper, ["-m",tools.model,"-f",wav.path,"-l","en","-dtw",dtw,"-sow","-ojf","-of",transcript.path],timeout: 75),
+            let arguments = ["-m", tools.model, "-f", wav.path, "-l", "en"] + timing + ["-sow", "-ojf", "-of", transcript.path]
+            guard run(tools.whisper, arguments, timeout: 75),
                   let data = try? Data(contentsOf: transcript.appendingPathExtension("json")) else { return [] }
             return whisperWords(data)
         }

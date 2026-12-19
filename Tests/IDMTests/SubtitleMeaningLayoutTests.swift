@@ -55,15 +55,13 @@ struct SubtitleMeaningLayoutTests {
         let expected:[Int]=[5,16,17,22]
         for (name,changed) in [("Rubio-0.22.107-实际.ass",expected),("Rubio-早期真实对照.ass",[5])] {
             let data=try Data(contentsOf:folder.appendingPathComponent(name))
-            let rows=String(decoding:data,as:UTF8.self).split(separator:"\n").filter{$0.hasPrefix("Dialogue:")}
+            let rows=SubtitlePolisher.parseASSCues(String(decoding:data,as:UTF8.self))
             try #require(rows.count==original.count)
-            let c=zip(original,rows).map { o, l -> Cue in
+            let c=zip(original,rows).map { o, row -> Cue in
                 var value = o
-                let body=String(l.split(separator:",",maxSplits:9,omittingEmptySubsequences:false)[9])
-                let seg=body.components(separatedBy:#"\N{\rSecondary}"#)
-                if seg.count > 1 {
-                    value.text=seg[0].replacingOccurrences(of:#"\{[^}]+\}"#,with:"",options:.regularExpression)
-                    value.secondaryText=seg[1]
+                if let originalText = row.secondaryText {
+                    value.text=row.text
+                    value.secondaryText=originalText
                 }
                 return value
             }
@@ -82,16 +80,16 @@ struct SubtitleMeaningLayoutTests {
                     let gold=SubtitlePolisher.renderASS(result,bilingual:true,allowCombinedText:false)
                     #expect(produced==gold)
                 } else {
-                    let actual = SubtitlePolisher.parseASSPlainText(produced)
+                    let actual = SubtitlePolisher.parseASSCues(produced)
                     #expect(actual.count == original.count)
                     #expect(actual.map(\.startMs) == original.map { $0.startMs / 10 * 10 })
                     #expect(actual.map(\.endMs) == original.map { $0.endMs / 10 * 10 })
-                    #expect(zip(actual, original).allSatisfy { $0.text.hasSuffix($1.text) })
+                    #expect(zip(actual, original).allSatisfy { $0.secondaryText == $1.text })
                     #expect(actual[4].text.hasPrefix("我们决定今天兑现那个承诺"))
                     #expect(actual[6].text.contains("www.America.gov/passport"))
-                    #expect(actual[15].text.hasPrefix("这次历史性启动\n"))
-                    #expect(actual[16].text.hasPrefix("只是全国推广的第一阶段\n"))
-                    #expect(actual[21].text.hasPrefix("无论身在何处 离家多远\n"))
+                    #expect(actual[15].text == "这次历史性启动")
+                    #expect(actual[16].text == "只是全国推广的第一阶段")
+                    #expect(actual[21].text == "无论身在何处 离家多远")
                     print("RUBIO COMBINED EXPORT", started.duration(to: .now), "status", String(describing: decision?.status))
                 }
                 #expect(try Data(contentsOf:english)==input)

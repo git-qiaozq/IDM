@@ -510,12 +510,12 @@ enum SubtitlePolisher {
     }
 
     static func editingSRT(from ass: String) -> String? {
-        let cues = parseASSPlainText(ass, preserveTimestamps: true).map { cue in
-            var copy = cue
-            copy.text = cue.text.components(separatedBy: "\n")
+        let cues = parseASSCues(ass).map { cue in
+            let text = [cue.text, cue.secondaryText].compactMap { $0 }.joined(separator: "\n")
+                .components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 .joined(separator: "\n")
-            return copy
+            return Cue(startMs: cue.startMs, endMs: cue.endMs, text: text)
         }
         guard !cues.isEmpty else { return nil }
         return renderSRT(cues)
@@ -1181,38 +1181,78 @@ enum SubtitlePolisher {
         }
     }
 
-    /// 将 ASS 字幕转成不含样式标签的纯文本 Cue（保留双语换行），用于干净封装 MP4 的 mov_text 轨道。
+    /// 双语轨用样式切换区分语言，同一语言内也可以有任意次排版换行。
+    static let assLanguageBreak = #"\N{\rSecondary}"#
+
+    private static func needsWordSpace(_ last: Character?, _ first: Character?) -> Bool {
+        guard let last, let first, last.isASCII, first.isASCII else { return false }
+        return (last.isLetter || last.isNumber || ".,!?:;)".contains(last))
+            && (first.isLetter || first.isNumber || first == "(")
+    }
+
+    private static func unwrappedASSLine(_ text: String) -> String {
+        var result = ""
+        for line in text.split(separator: "\n") {
+            // 旧版断行时去掉了英文词间空格。汉字之间以及标点前不补空格。
+            if needsWordSpace(result.last, line.first) { result.append(" ") }
+            result.append(contentsOf: line)
+        }
+        return result
+    }
+
+    /// 复核、剪辑和重新排版使用逻辑行。保留时间和位置，分开读取主行与原文。
+    static func parseASSCues(_ content: String) -> [Cue] {
+        parseASS(content, separateLanguages: true, preserveTimestamps: true)
+    }
+
+    /// 只取所需的语言。没有明确标出第二种语言时保留原对白。
+    private static func parseASSTrack(_ content: String, preferChinese: Bool) -> [Cue] {
+        parseASSCues(content).map { cue in
+            guard let original = cue.secondaryText else { return cue }
+            return Cue(startMs: cue.startMs, endMs: cue.endMs,
+                       text: preferChinese ? cue.text : original, alignment: cue.alignment)
+        }
+    }
+
+    /// 纯文本预览保留播放器实际显示的每一行，不保留样式。
     static func parseASSPlainText(_ content: String, preserveTimestamps: Bool = false) -> [Cue] {
+        parseASS(content, separateLanguages: false, preserveTimestamps: preserveTimestamps)
+    }
+
+    private static func parseASS(_ content: String, separateLanguages: Bool, preserveTimestamps: Bool) -> [Cue] {
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var cues: [Cue] = []
         for rawLine in normalized.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard line.hasPrefix("Dialogue:") else { continue }
-            let body = line.dropFirst("Dialogue:".count)
             // ASS Dialogue 有 9 个逗号分隔字段，第 10 字段起为正文（正文里本身可能含逗号）
-            var fields: [Substring] = []
-            var startIdx = body.startIndex
-            var commas = 0
-            var idx = startIdx
-            while idx < body.endIndex && commas < 9 {
-                if body[idx] == "," {
-                    fields.append(body[startIdx..<idx])
-                    commas += 1
-                    startIdx = body.index(after: idx)
-                }
-                idx = body.index(after: idx)
-            }
-            guard fields.count == 9,
+            let fields = line.split(separator: ",", maxSplits: 9, omittingEmptySubsequences: false)
+            guard fields.count == 10,
                   let startMs = parseTimestamp(String(fields[1])),
-                  let endMs = parseTimestamp(String(fields[2])) else { continue }
-            var text = String(body[startIdx...])
-            text = text.replacingOccurrences(of: #"\N"#, with: "\n")
-                .replacingOccurrences(of: #"\n"#, with: "\n")
-                .replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, !preserveTimestamps || endMs > startMs {
-                cues.append(Cue(startMs: startMs, endMs: preserveTimestamps ? endMs : max(endMs, startMs + 100), text: text))
+                  let endMs = parseTimestamp(String(fields[2])),
+                  !preserveTimestamps || endMs > startMs else { continue }
+            let body = String(fields[9])
+            let alignment = separateLanguages ? body.range(of: assAlignment, options: .regularExpression)
+                .flatMap { body[$0].last?.wholeNumberValue } : nil
+            func plain(_ part: String, joinTokens: Bool = false) -> String {
+                part.replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"\n"#, with: joinTokens ? "" : "\n")
+                    .replacingOccurrences(of: #"\N"#, with: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            let end = preserveTimestamps ? endMs : max(endMs, startMs + 100)
+            let parts = separateLanguages ? body.components(separatedBy: assLanguageBreak) : []
+            if parts.count == 2 {
+                let primary = unwrappedASSLine(plain(parts[0], joinTokens: true))
+                let secondary = unwrappedASSLine(plain(parts[1], joinTokens: true))
+                if !primary.isEmpty, !secondary.isEmpty {
+                    cues.append(Cue(startMs: startMs, endMs: end, text: primary, secondaryText: secondary, alignment: alignment))
+                    continue
+                }
+            }
+            // 没有明确语言分界的字幕保留原有换行，包括多位说话人的对白。
+            let text = plain(body)
+            if !text.isEmpty { cues.append(Cue(startMs: startMs, endMs: end, text: text, alignment: alignment)) }
         }
         return cues
     }
@@ -1765,6 +1805,9 @@ enum SubtitlePolisher {
     private static let subtitleDisplayAddress = try! NSRegularExpression(
         pattern: #"(?i)\b(?:https?://|www\.)[a-z0-9][a-z0-9./_?=&%+~#:@-]*"#
     )
+    private static let chinesePhraseBreak = try! NSRegularExpression(
+        pattern: #"(?<=\p{Han}) +(?=\p{Han})|[，。？！；：]"#
+    )
 
     /// 双语优先每种语言一行；宽度不足时保持字号和字形，按字体实际宽度断行。
     private static func bilingualASSLine(_ text: String, secondary: Bool, fontSize: Int,
@@ -1791,9 +1834,11 @@ enum SubtitlePolisher {
         // also handles unusually long single tokens without dropping characters.
         let typesetter = CTTypesetterCreateWithAttributedString(attributed)
         let utf16 = line as NSString
-        let addresses = subtitleDisplayAddress.matches(in: line, range: NSRange(location: 0, length: utf16.length)).map(\.range)
+        let range = NSRange(location: 0, length: utf16.length)
+        let addresses = subtitleDisplayAddress.matches(in: line, range: range).map(\.range)
+        let phraseEnds = secondary ? [] : chinesePhraseBreak.matches(in: line, range: range).map { NSMaxRange($0.range) }
         var offset = 0
-        var lines: [String] = []
+        var wrapped = ""
         while offset < attributed.length {
             let remaining = attributed.length - offset
             let suggested = CTTypesetterSuggestLineBreak(typesetter, offset, Double(availableWidth))
@@ -1807,13 +1852,34 @@ enum SubtitlePolisher {
                 // Give the address its own intact line if the remaining space cannot fit it.
                 // Exceptional tokens wider than a whole line can still wrap rather than get clipped.
                 length = address.location - offset
+            } else if end < attributed.length {
+                // 两行能放下时优先在中文短语间分行，否则只调整过短的末行，避免单字落单。
+                func fitsOnLastLine(from cut: Int) -> Bool {
+                    CTTypesetterSuggestLineBreak(typesetter, cut, Double(availableWidth)) >= attributed.length - cut
+                }
+                if let cut = phraseEnds.last(where: { $0 > offset + length / 2 && $0 <= end }),
+                   fitsOnLastLine(from: cut) {
+                    length = cut - offset
+                } else if attributed.length - end <= max(2, length / 5) {
+                    let split = CTTypesetterSuggestLineBreak(typesetter, offset, Double(availableWidth) * 0.5)
+                    let cut = offset + split
+                    if split > 0, split < length, fitsOnLastLine(from: cut),
+                       !addresses.contains(where: { $0.location < cut && cut < NSMaxRange($0) }) {
+                        length = split
+                    }
+                }
             }
+            // 保留原文词间空格，供字幕复核和剪辑导出时还原。
+            if length < remaining, utf16.character(at: offset + length) == 32 { length += 1 }
             let part = utf16.substring(with: NSRange(location: offset, length: length))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !part.isEmpty { lines.append(escapeASS(part)) }
+            if !wrapped.isEmpty {
+                // WrapStyle 2 下两种换行都强制折行。小写形式标记词内折行，读回网址和长编号时不补空格。
+                wrapped += needsWordSpace(wrapped.last, part.first) ? #"\n"# : #"\N"#
+            }
+            wrapped += escapeASS(part)
             offset += length
         }
-        return lines.joined(separator: #"\N"#)
+        return wrapped
     }
 
     static func normalizeChineseInterruption(_ text: String) -> String {
@@ -1956,7 +2022,7 @@ enum SubtitlePolisher {
             if let bottomText {
                 let top = bilingualASSLine(topText, secondary: false, fontSize: primarySize, availableWidth: availableWidth)
                 let bottom = bilingualASSLine(bottomText, secondary: true, fontSize: secondarySize, availableWidth: availableWidth)
-                body = "\(top)\\N{\\rSecondary}\(bottom)"
+                body = top + assLanguageBreak + bottom
             } else if bilingual {
                 body = bilingualASSLine(topText, secondary: false, fontSize: primarySize, availableWidth: availableWidth)
             } else {
@@ -3203,7 +3269,7 @@ enum SubtitlePolisher {
     static func parseChineseSubtitleTrack(_ content: String, fileExtension: String) -> [Cue] {
         guard fileExtension == "ass" else { return parse(content, preferChineseInBilingual: true) }
 
-        var cues = parseASSPlainText(content)
+        var cues = parseASSTrack(content, preferChinese: true)
         let pairs = cues.indices.filter { index in
             let lines = cues[index].text.components(separatedBy: "\n")
             return lines.count == 2 && isChineseContent([Cue(startMs: 0, endMs: 0, text: lines[0])])
@@ -3348,9 +3414,15 @@ enum SubtitlePolisher {
         guard existingBackup != nil || !fm.fileExists(atPath: bakURL.path) else { return nil }
         let sourceURL = existingBackup?.backup ?? subURL
         guard let rawContent = try? String(contentsOf: sourceURL, encoding: .utf8), !rawContent.isEmpty else { return nil }
-        let parsedCues = subURL.pathExtension.lowercased() == "ass"
-            ? parseASSPlainText(rawContent)
-            : parse(rawContent)
+        let parsedCues: [Cue]
+        if subURL.pathExtension.lowercased() != "ass" {
+            parsedCues = parse(rawContent)
+        } else if mode == .translate {
+            let chinese = extractLanguageTag(subtitleURL: subURL, videoURL: videoURL) == "zh"
+            parsedCues = parseASSTrack(rawContent, preferChinese: chinese)
+        } else {
+            parsedCues = parseASSPlainText(rawContent)
+        }
         guard !parsedCues.isEmpty else { return nil }
         if chineseEnglish && detectLanguage(subtitleURL: subURL, videoURL: videoURL, cues: parsedCues) == "zh" {
             return ProcessingResult(L("识别到中文原声，已跳过双语字幕。"), .skipped)

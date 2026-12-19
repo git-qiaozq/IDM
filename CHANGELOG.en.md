@@ -1,5 +1,10 @@
 # What's New
 
+## 1.0.6 · 2026-12-20（开发版）
+
+- Fixed an issue that could make transcribed subtitles appear too early before speech or during pauses.
+- Bilingual subtitles now wrap at Chinese phrase boundaries when possible, reducing single-character lines. Translating again or exporting subtitles for editing keeps wrapped Chinese and original text separate.
+
 ## 1.0.5 · 2026-12-20（开发版）
 
 - If IDM starts in the background, it now warns you about active tasks before quitting even when the main window has never opened.
