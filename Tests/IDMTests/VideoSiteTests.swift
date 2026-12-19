@@ -210,3 +210,14 @@ struct VideoSiteTests {
         #expect(!translateWithFFmpeg.contains("--embed-subs"))
     }
 }
+
+extension VideoSiteTests {
+    @Test func newTasksKeepQualityWithoutReusingAudioOnlyOrSubtitleChoices() throws {
+        let task = VideoOptions(maxHeight: 720, subtitles: true, audioOnly: true, subtitleMode: .translate,
+                                transcribeForBilingual: true, explicitSingleSubtitleRequest: true)
+        let legacy = try JSONDecoder().decode(VideoOptions.self, from: JSONEncoder().encode(task))
+        #expect(legacy.persisted == VideoOptions(maxHeight: 720))
+        #expect(legacy.persisted.persisted == legacy.persisted)
+        #expect(legacy.withoutSubtitles.audioOnly && legacy.forRetry(confirmedAI: true).audioOnly)
+    }
+}
