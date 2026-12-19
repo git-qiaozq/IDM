@@ -1458,3 +1458,7 @@
 "等待中" = "Waiting";
 "合并中" = "Merging";
 "转换中" = "Converting";
+"还有 %lld 个任务正在进行" = "%lld tasks are still in progress";
+"退出会中断下载、转写、翻译或导出。选择在后台继续运行，可以收起窗口并保留任务。" = "Quitting interrupts downloads, transcription, translation, and exports. Choose Keep Running in Background to hide the windows and let your tasks continue.";
+"在后台继续运行" = "Keep Running in Background";
+"仍然退出" = "Quit Anyway";

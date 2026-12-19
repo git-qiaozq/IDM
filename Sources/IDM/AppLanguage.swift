@@ -39,7 +39,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     /// 问用户要不要现在重开。退出时下载中的任务会暂停，重开后继续（和升级走同一条路）
-    static func askToReopen() {
+    @MainActor static func askToReopen() {
         let alert = NSAlert()
         alert.messageText = L("需要重新打开才能切换语言")
         alert.informativeText = L("下载中的任务会先暂停，重新打开后继续。")
@@ -51,6 +51,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         process.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open \"$2\"",
                              "idm-language", String(getpid()), Bundle.main.bundleURL.path]
         guard (try? process.run()) != nil else { return }
-        NSApp.terminate(nil)
+        QuitCoordinator.terminateForRelaunch()
     }
 }

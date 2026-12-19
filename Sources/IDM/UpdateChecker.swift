@@ -325,7 +325,7 @@ final class UpdateChecker: ObservableObject {
         do {
             phase = .installing
             try Self.swapAndRelaunch(with: app)
-            NSApp.terminate(nil)
+            QuitCoordinator.terminateForRelaunch()
         } catch {
             phase = .idle
             let alert = NSAlert()
