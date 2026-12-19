@@ -14,7 +14,7 @@ struct RestartProtectionTests {
         let zip = FileManager.default.temporaryDirectory.appendingPathComponent("idm-update-" + UUID().uuidString + ".zip")
         let release = UpdateChecker.releaseFromPage(URL(string: "https://github.com/git-qiaozq/IDM/releases/tag/v9.0.0")!)!
 
-        func checker() -> UpdateChecker {
+        func checker(channel: UpdateChecker.Channel = .publicRelease) -> UpdateChecker {
             let zip = zip, app = temp.appendingPathComponent("IDM.app")
             let services = UpdateChecker.Delivery(download: { [self] url, _ in
                 await MainActor.run {
@@ -33,7 +33,7 @@ struct RestartProtectionTests {
                 #expect(folder == app)
                 swaps += 1
             })
-            let checker = UpdateChecker(delivery: services)
+            let checker = UpdateChecker(channel: channel, delivery: services)
             checker.hasBlockingWork = { self.busy }
             return checker
         }
@@ -49,6 +49,52 @@ struct RestartProtectionTests {
             try await Task.sleep(for: .milliseconds(15))
         }
         try #require(condition())
+    }
+
+    @Test func releaseChannelUsesLocalHelperMetadataWithoutChangingTheReleaseVersion() throws {
+        let fm = FileManager.default
+        for dev in [false, true] {
+            for receipt in [false, true] {
+                for helper in [false, true] {
+                    let app = fm.temporaryDirectory.appendingPathComponent("\(UUID()).app")
+                    let macOS = app.appendingPathComponent("Contents/MacOS")
+                    try fm.createDirectory(at: macOS, withIntermediateDirectories: true)
+                    defer { try? fm.removeItem(at: app) }
+                    var info = ["CFBundleIdentifier": "org.example.\(UUID())", "CFBundlePackageType": "APPL",
+                                "SDDevBuild": dev ? "1" : "0", "CFBundleShortVersionString": "1.1.0"]
+                    if receipt { info["IDMSubtitleHelperSHA256"] = String(repeating: "a", count: 64) }
+                    if helper { try Data("test".utf8).write(to: macOS.appendingPathComponent("idm-subtitle-keychain")) }
+                    let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                    try plist.write(to: app.appendingPathComponent("Contents/Info.plist"))
+                    let bundle = try #require(Bundle(url: app))
+                    let channel = UpdateChecker.Channel.detect(in: bundle)
+                    let expected: UpdateChecker.Channel = dev ? .development : (receipt || helper ? .localRelease : .publicRelease)
+                    #expect(channel == expected)
+                    #expect((channel.guidance == nil) == (expected == .publicRelease))
+                    #expect(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "1.1.0")
+                    #expect(bundle.object(forInfoDictionaryKey: "SDDevBuild") as? String == (dev ? "1" : "0"))
+                }
+            }
+        }
+        #expect(UpdateChecker.localUpgradeGuide.host == "github.com")
+        #expect(UpdateChecker.localUpgradeGuide.path == "/git-qiaozq/IDM/blob/main/CUSTOM.md")
+        #expect(UpdateChecker.localUpgradeGuide.fragment(percentEncoded: false) == "字幕钥匙串与本机签名")
+    }
+
+    @Test func developmentAndLocalReleaseNeverDownloadOrReplaceTheApp() async throws {
+        for channel in [UpdateChecker.Channel.development, .localRelease] {
+            let probe = Probe()
+            defer { probe.clean() }
+            let checker = probe.checker(channel: channel)
+            #expect(!checker.allowsInstallation)
+            for busy in [false, true] {
+                probe.busy = busy
+                checker.install(probe.release)
+                await Task.yield()
+                #expect(checker.phase == .idle)
+                #expect(probe.downloads == 0 && probe.swaps == 0)
+            }
+        }
     }
 
     @Test func activeJobsPreventUpdatingAndPausedOrCompletedJobsDoNot() {

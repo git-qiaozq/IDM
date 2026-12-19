@@ -397,13 +397,15 @@ private struct UpdateBadge: View {
         case .idle:
             if checker.available != nil {
                 Button { checker.startUpdate() } label: {
-                    Label(AppInfo.isDev ? L("查看新版") : L("立即升级"), systemImage: "arrow.down.circle.fill")
+                    Label(checker.allowsInstallation ? L("立即升级") : L("查看新版"), systemImage: "arrow.down.circle.fill")
                         .lineLimit(1).fixedSize()
                         .foregroundStyle(Theme.tint).font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Capsule().fill(Theme.tint.opacity(0.14)))
                 }
-                .help(AppInfo.isDev ? L("查看发布说明") : String(localized: "升级到 \(checker.available?.version ?? "新版本")，任务完成后自动安装并重新打开"))
+                .help(checker.allowsInstallation
+                      ? String(localized: "升级到 \(checker.available?.version ?? "新版本")，任务完成后自动安装并重新打开")
+                      : L(checker.channel == .localRelease ? "查看发布说明和本机升级步骤" : "查看发布说明"))
             } else {
                 EmptyView()
             }

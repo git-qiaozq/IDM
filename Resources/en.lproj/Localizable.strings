@@ -649,6 +649,9 @@
 "连接成功" = "Connected";
 "连接失败" = "Connection failed";
 "查看新版" = "View update";
+"查看本机升级步骤" = "View Local Upgrade Steps";
+"查看发布说明和本机升级步骤" = "View release notes and local upgrade steps";
+"当前正式版使用本机签名的字幕钥匙串组件。直接安装公开版会替换该组件，已存密钥可能无法自动启用。请按本机升级步骤保留签名和组件。" = "This release uses a locally signed helper for subtitle keys. Installing the public package directly would replace the helper and may prevent saved keys from activating automatically. Follow the local upgrade steps to keep your signature and helper.";
 "查看发布说明" = "View release notes";
 "当前使用 IDM 开发版。请查看发布说明，或从项目源码构建新版本。" = "This is an IDM development build. Read the release notes or build the new version from source.";
 "跟随系统" = "Same as System";

@@ -18,6 +18,39 @@ final class UpdateChecker: ObservableObject {
         let notes: [String]
     }
 
+    /// 本机签名的正式版保留正式发布记录。公开安装包不含它读取字幕密钥所需的组件。
+    enum Channel: Equatable {
+        case development, localRelease, publicRelease
+
+        init(development: Bool, hasReceipt: Bool, hasHelper: Bool) {
+            if development { self = .development }
+            else if hasReceipt || hasHelper { self = .localRelease }
+            else { self = .publicRelease }
+        }
+
+        static func detect(in bundle: Bundle) -> Self {
+            let helper = bundle.bundleURL.appendingPathComponent("Contents/MacOS/idm-subtitle-keychain")
+            return Self(development: bundle.object(forInfoDictionaryKey: "SDDevBuild") as? String == "1",
+                        hasReceipt: bundle.object(forInfoDictionaryKey: "IDMSubtitleHelperSHA256") != nil,
+                        hasHelper: FileManager.default.fileExists(atPath: helper.path))
+        }
+
+        var guidance: String? {
+            switch self {
+            case .development: L("当前使用 IDM 开发版。请查看发布说明，或从项目源码构建新版本。")
+            case .localRelease: L("当前正式版使用本机签名的字幕钥匙串组件。直接安装公开版会替换该组件，已存密钥可能无法自动启用。请按本机升级步骤保留签名和组件。")
+            case .publicRelease: nil
+            }
+        }
+    }
+
+    static var localUpgradeGuide: URL {
+        let page = AppInfo.repository.appendingPathComponent("blob/main/CUSTOM.md")
+        var link = URLComponents(url: page, resolvingAgainstBaseURL: false)
+        link?.fragment = "字幕钥匙串与本机签名"
+        return link?.url ?? page
+    }
+
     enum RestartReason: Equatable {
         case update, language
     }
@@ -40,12 +73,15 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
+    let channel: Channel
+    var allowsInstallation: Bool { channel == .publicRelease }
     private let delivery: Delivery
     var hasBlockingWork: @MainActor () -> Bool = { false }
     private var waitTask: Task<Void, Never>?
     private var discardOnCancel: (() -> Void)?
 
-    init(delivery: Delivery = Delivery()) {
+    init(channel: Channel = .detect(in: .main), delivery: Delivery = Delivery()) {
+        self.channel = channel
         self.delivery = delivery
     }
 
@@ -297,7 +333,7 @@ final class UpdateChecker: ObservableObject {
     /// 「关于」右边的「立即升级」：点一下直接下载安装，不再弹确认框（11-04 用户定）。
     func startUpdate() {
         guard let available, phase == .idle else { return }
-        if AppInfo.isDev { offer(available); return }
+        guard allowsInstallation else { offer(available); return }
         if available.asset != nil { install(available); return }
         // 发布信息里没有本机芯片的安装包：重新查一次，发布已补齐时继续更新。
         phase = .checking
@@ -325,12 +361,16 @@ final class UpdateChecker: ObservableObject {
     private func offer(_ release: Release) {
         let alert = NSAlert()
         alert.messageText = String(localized: "新版本 \(release.version) 可用")
-        if AppInfo.isDev {
-            alert.informativeText = L("当前使用 IDM 开发版。请查看发布说明，或从项目源码构建新版本。") +
-                "\n\n" + release.notes.prefix(6).map { "• " + $0 }.joined(separator: "\n")
+        if let guidance = channel.guidance {
+            alert.informativeText = ([guidance] + release.notes.prefix(6).map { "• " + $0 }).joined(separator: "\n")
             alert.addButton(withTitle: L("查看发布说明"))
-            alert.addButton(withTitle: L("以后"))
-            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
+            if channel == .localRelease { alert.addButton(withTitle: L("查看本机升级步骤")) }
+            alert.addButton(withTitle: L("以后")).keyEquivalent = "\u{1b}"
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
+            if channel == .localRelease && response == .alertSecondButtonReturn {
+                NSWorkspace.shared.open(Self.localUpgradeGuide)
+            }
             return
         }
         var text = release.asset == nil ? String(localized: "当前版本 \(AppInfo.version)。暂时无法获取自动更新所需的安装包信息，请检查网络或代理设置后重试。") : String(localized: "当前版本 \(AppInfo.version)。IDM 将等待任务完成后更新并重新打开。等待期间可取消。")
@@ -350,7 +390,7 @@ final class UpdateChecker: ObservableObject {
     // MARK: Installing
 
     func install(_ release: Release) {
-        guard !AppInfo.isDev, phase == .idle, let asset = release.asset else { return }
+        guard allowsInstallation, phase == .idle, let asset = release.asset else { return }
         whenIdle(.update) { [weak self] in
             self?.downloadAndPrepare(release, asset: asset)
         }

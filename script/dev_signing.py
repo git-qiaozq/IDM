@@ -45,6 +45,13 @@ extendedKeyUsage=critical,codeSigning
 
 
 def prepare(app, directory, keychain):
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    channel = str(info.get("SDDevBuild"))
+    if channel not in ("0", "1"):
+        sys.exit("无法识别安装包的发布渠道，已停止。")
+    release = channel == "0"
+    if release and not all((directory / name).is_file() for name in ("identity", NAME, "digest")):
+        sys.exit("正式版只能沿用本机已有签名身份和字幕组件，缺少文件，请先恢复。")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if directory.is_symlink() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
         sys.exit("本机开发签名目录必须归当前用户独占。")
@@ -53,7 +60,7 @@ def prepare(app, directory, keychain):
     if any(file.is_symlink() for file in (pin, helper, directory / "digest")):
         sys.exit("签名目录中的文件不能是符号链接。")
     if not pin.exists():
-        if helper.exists() or (directory / "digest").exists():
+        if release or helper.exists() or (directory / "digest").exists():
             sys.exit("本机开发签名记录不完整，已停止。请恢复原签名目录。")
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             pin.write_text(create_identity(Path(tmp), keychain))
@@ -65,7 +72,7 @@ def prepare(app, directory, keychain):
     source = SOURCE.read_bytes().replace(b"__IDM_SIGNER__", signer.encode())
     digest = directory / "digest"
     source_hash = hashlib.sha256(source).hexdigest()
-    if not helper.exists() and not digest.exists():
+    if not release and not helper.exists() and not digest.exists():
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             swift = Path(tmp) / "main.swift"
             swift.write_bytes(source)
@@ -91,16 +98,10 @@ def prepare(app, directory, keychain):
 if __name__ == "__main__":
     os.umask(0o077)
     app = Path(sys.argv[1])
-    installed = [Path("/Applications/IDM.app"), Path.home() / "Applications/IDM.app"]
-    previous = set()
-    for bundle in installed:
-        info = bundle / "Contents/Info.plist"
-        if info.is_file():
-            digest = plistlib.loads(info.read_bytes()).get("IDMSubtitleHelperSHA256")
-            if digest:
-                previous.add(digest)
-    if previous:
+    installed = Path("/Applications/IDM.app/Contents/Info.plist")
+    if installed.is_file():
+        digest = plistlib.loads(installed.read_bytes()).get("IDMSubtitleHelperSHA256")
         cached = DIRECTORY / NAME
-        if not cached.is_file() or previous != {hashlib.sha256(cached.read_bytes()).hexdigest()}:
+        if digest and (not cached.is_file() or digest != hashlib.sha256(cached.read_bytes()).hexdigest()):
             sys.exit("本机字幕钥匙串组件与已安装版本不一致，请先恢复原组件。")
     print(prepare(app, DIRECTORY, LOGIN))
