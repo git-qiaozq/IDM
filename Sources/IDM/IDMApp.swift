@@ -17,7 +17,9 @@ struct IDMApp: App {
             alert.runModal()
             exit(EXIT_FAILURE)
         }
-        _store = StateObject(wrappedValue: DownloadStore())
+        // 登录启动或后台接管时可以一直没有主窗口。任务库创建后就应参与退出确认和保存。
+        let lifecycle = _delegate.wrappedValue
+        _store = StateObject(wrappedValue: lifecycle.attach(DownloadStore()))
     }
 
     var body: some Scene {
@@ -25,7 +27,6 @@ struct IDMApp: App {
         Window(L("IDM"), id: "main") {
             MainView(store: store)
                 .frame(minWidth: 960, minHeight: 620)
-                .onAppear { delegate.store = store }
         }
         .windowToolbarStyle(.unified)
         .defaultSize(width: 960, height: 692)
@@ -105,7 +106,12 @@ private struct AboutMenuButton: View {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    weak var store: DownloadStore?
+    private(set) weak var store: DownloadStore?
+
+    @MainActor func attach(_ store: DownloadStore) -> DownloadStore {
+        self.store = store
+        return store
+    }
 
     @MainActor private lazy var dockVisibility = DockVisibility()
     private var keyMonitor: Any?

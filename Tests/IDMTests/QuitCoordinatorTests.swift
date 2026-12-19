@@ -9,6 +9,17 @@ struct QuitCoordinatorTests {
              status: status, downloaded: 0, total: 100, speed: 0, createdAt: Date(), linkKey: "sample")
     }
 
+    @Test func backgroundLaunchProtectsTasksBeforeAnyWindowAppears() {
+        let delegate = AppDelegate()
+        let store = delegate.attach(DownloadStore(previewItems: [item(.running)]))
+        #expect(delegate.store === store)
+        let reply = QuitCoordinator.shouldTerminate(store: delegate.store) { count in
+            #expect(count == 1)
+            return .alertThirdButtonReturn
+        }
+        #expect(reply == .terminateCancel)
+    }
+
     @Test func idleQuitsNormallyWithoutAsking() {
         let idle = [item(.done), item(.paused), item(.failed("error")), item(.running, source: .thunder("external"))]
         let store = DownloadStore(previewItems: idle)

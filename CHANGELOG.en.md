@@ -1,5 +1,9 @@
 # What's New
 
+## 1.0.5 · 2026-12-20（开发版）
+
+- If IDM starts in the background, it now warns you about active tasks before quitting even when the main window has never opened.
+
 ## 1.0.4 · 2026-12-20（开发版）
 
 - New YouTube tasks fetch the video title. If the page lists no captions, IDM checks again for original subtitles.
