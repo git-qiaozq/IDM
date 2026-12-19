@@ -302,6 +302,41 @@ function collectPageMedia() {
       add(track.src, "字幕", ["字幕", track.label || track.srclang || ""].filter(Boolean).join(" · "));
     }
   }
+  // 识别内嵌的 Vimeo / YouTube 播放器（包括作品集、博客等第三方网站里的 iframe），避免只扫到字幕文件
+  const embedded = [];
+  const embeddedSeen = new Set();
+  const addEmbedded = (raw) => {
+    if (!raw) return;
+    try {
+      const u = new URL(raw, location.href);
+      if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.port) return;
+      const h = u.hostname.toLowerCase();
+      let match;
+      if (h === "player.vimeo.com" && (match = u.pathname.match(/^\/video\/(\d+)\/?$/))) {
+        const id = match[1];
+        const page = `https://vimeo.com/${id}`;
+        if (embeddedSeen.has(page)) return;
+        embeddedSeen.add(page);
+        embedded.push({ url: page, referrer: page, kind: "视频", label: "视频 · Vimeo", ext: "vimeo", stream: true,
+                        title: `Vimeo 视频 ${id}`, trackTitle: `Vimeo 视频 ${id}` });
+      } else if ((h === "www.youtube.com" || h === "youtube.com" || h === "www.youtube-nocookie.com" || h === "youtube-nocookie.com") &&
+                 (match = u.pathname.match(/^\/embed\/([A-Za-z0-9_-]{11})\/?$/))) {
+        const id = match[1];
+        const page = `https://www.youtube.com/watch?v=${id}`;
+        if (embeddedSeen.has(page)) return;
+        embeddedSeen.add(page);
+        embedded.push({ url: page, referrer: page, kind: "视频", label: "视频 · YouTube", ext: "yt", stream: true,
+                        title: `YouTube 视频 ${id}`, trackTitle: `YouTube 视频 ${id}` });
+      }
+    } catch (_) {}
+  };
+  addEmbedded(location.href);
+  for (const frame of document.querySelectorAll("iframe[src], iframe[data-src]")) {
+    if (frame?.tagName?.toLowerCase() !== "iframe") continue;
+    addEmbedded(frame.getAttribute?.("src"));
+    addEmbedded(frame.getAttribute?.("data-src"));
+  }
+  if (embedded.length) result.unshift(...embedded);
   // 播放器可能通过 JS 动态加载清单、new Audio() 或 fetch 拉取音视频；只在手动扫描时读取本页已有资源。
   for (const entry of performance.getEntriesByType("resource")) {
     try {
@@ -347,7 +382,8 @@ async function scanPageMedia(tabId, pageURL = "") {
       const key = dedupeKey(item);
       if (!unique.has(key)) unique.set(key, item);
     }
-    return [...unique.values()].slice(0, 100);
+    const embedded = item => item.ext === "vimeo" || item.ext === "yt";
+    return [...unique.values()].sort((a, b) => Number(embedded(b)) - Number(embedded(a))).slice(0, 100);
   } catch (_) { return []; }
 }
 
@@ -1303,7 +1339,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   }
   if (msg.type === "downloadMediaZip") {
     const rawItems = Array.isArray(msg.items) ? msg.items : [];
-    const valid = rawItems.filter((item) => item && /^https?:/i.test(item.url) && ["视频", "音频", "字幕"].includes(item.kind) && /^[a-z0-9]{2,5}$/.test(item.ext));
+    const valid = rawItems.filter((item) => item && /^https?:/i.test(item.url) && ["视频", "音频", "字幕"].includes(item.kind) && /^[a-z0-9]{2,5}$/.test(item.ext) && !["vimeo", "yt"].includes(item.ext));
     if (valid.length < 2) { reply({ ok: false }); return; }
     (async () => {
       const payloadItems = [];
@@ -1330,6 +1366,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.type === "downloadMedia") {
     const item = msg.item;
     if (!item || !/^https?:/i.test(item.url) || !["视频", "音频", "字幕"].includes(item.kind) || !/^[a-z0-9]{2,5}$/.test(item.ext)) { reply({ ok: false }); return; }
+    if (item.ext === "vimeo" || item.ext === "yt") {
+      const valid = item.ext === "vimeo" ? /^https:\/\/vimeo\.com\/\d+$/.test(item.url)
+        : /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(item.url);
+      if (!valid || item.kind !== "视频") { reply({ok: false}); return; }
+      sendToApp(item.url, item.url, undefined, msg.tabId).then(ok => reply({ ok })).catch(() => reply({ ok: false }));
+      return true;
+    }
     const stream = item.stream === true || ["m3u8", "mpd"].includes(item.ext);
     const name = stream ? undefined : mediaDownloadName(item);
     sendToApp(item.url, item.referrer, name, msg.tabId, stream ? "stream" : undefined).then(ok => reply({ ok })).catch(() => reply({ ok: false }));

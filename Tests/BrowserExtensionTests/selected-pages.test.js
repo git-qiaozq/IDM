@@ -28,3 +28,18 @@ test('新片场优先当前播放器清晰度，缺少直链时选同一作品�
   detail.id=456;
   assert.equal(env.pickPlayingVideo(),null);
 });
+
+test('嵌入视频优先于字幕，嵌套网页去重且不接受相似域名和参数污染', async () => {
+  const urls = ['https://player.vimeo.com/video/123?autoplay=1','https://player.vimeo.com/video/123',
+    'https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0','https://www.youtube.com/embed/abcdefghijk',
+    'https://www.youtube.com.example.org/embed/abcdefghijk','https://player.vimeo.com/video/123bad'];
+  const frames = urls.map((url,i)=>({tagName:'IFRAME',getAttribute:k=>k===(i%2?'src':'data-src')?url:null}));
+  const env={URL,location:new URL('https://example.org/'),document:{title:'demo',querySelectorAll:s=>s.includes('iframe')?frames:[]},
+    performance:{getEntriesByType:()=>[]}};
+  vm.runInNewContext(source.slice(source.indexOf('function collectPageMedia()'),source.indexOf('// 只在用户点击时读取')),env);
+  const results=env.collectPageMedia();
+  env.chrome={scripting:{executeScript: async()=>[{result:[{url:'https://example.org/s.vtt',ext:'vtt'}]},{result:results},{result:results}]}};
+  const items=await env.scanPageMedia(1);
+  assert.deepEqual(Array.from(items,i=>i.url),['https://vimeo.com/123','https://www.youtube.com/watch?v=abcdefghijk','https://example.org/s.vtt']);
+  assert.ok(items[0].stream && items[1].stream);
+});
