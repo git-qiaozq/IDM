@@ -1,5 +1,14 @@
 # What's New
 
+## 1.0.2 · 2026-12-19（开发版）
+
+- Fixed missing download buttons on some X pages. Buttons stay within the visible video when scrolling or moving through a carousel.
+- Fixed YouTube home page previews sending the home page link instead of the selected video.
+- Baidu Netdisk now retains partial downloads and cloud transfer details when a download stops before the file list arrives.
+- On-demand videos retry once over IPv4 after a temporary connection failure, keeping the current proxy settings.
+- The browser extension window can be resized vertically. Fixed occasional errors in open tabs after reloading the extension.
+- New video tasks no longer inherit the Audio Only option. Fixed the remaining time showing zero seconds before a download finishes.
+
 ## 1.0.1 · 2026-12-15（开发版）
 
 - Fixed an issue where some Quark Drive files returned a 412 server error when starting downloads.
