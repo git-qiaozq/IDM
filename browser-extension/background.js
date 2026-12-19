@@ -114,14 +114,15 @@ async function headersFor(url, referrer) {
   return headers;
 }
 
-// 抖音、小红书要登录才能拿到视频：把浏览器里这两家的登录信息一起交给 App（只在用户右键这两家的页面时）
-const LOGIN_SITES = ["douyin.com", "xiaohongshu.com", "xinpianchang.com"];
+// 抖音、小红书、新片厂、Vimeo 要登录才能拿到视频：把浏览器里这些站点的登录信息一起交给 App
+const LOGIN_SITES = ["douyin.com", "xiaohongshu.com", "xinpianchang.com", "vimeo.com"];
 
 async function loginCookies(url, referrer) {
   if (isYouTubeTransfer(url, referrer)) return undefined;
   const host = new URL(referrer || url).hostname;
   const site = LOGIN_SITES.find((d) => host === d || host.endsWith("." + d));
   if (!site) return undefined;
+  if (site === "vimeo.com" && !/^https:\/\/(?:[\w-]+\.)*vimeo\.com\//i.test(url)) return undefined;
   const cookies = await chrome.cookies.getAll({ domain: site });
   return cookies.map((c) => ({ domain: c.domain, path: c.path, secure: c.secure, expires: c.expirationDate, name: c.name, value: c.value }));
 }

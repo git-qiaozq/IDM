@@ -60,3 +60,14 @@ test('其他站点照常交接；域名或查询参数碰巧包含 YouTube 不�
   }
   assert.equal(reads.length, 9);
 });
+
+test('Vimeo 会同步浏览器登录态 Cookie，伪造域名不会误匹配', async () => {
+  const { context, reads, posts } = worker();
+  await context.sendToApp('https://vimeo.com/160158690', 'https://vimeo.com/160158690', 'video');
+  assert.equal(reads.at(-1).domain, 'vimeo.com');
+  assert.equal(posts.at(-1).cookies[0].name, 'test');
+  const count = reads.length;
+  await context.sendToApp('https://evilvimeo.com/160158690', 'https://evilvimeo.com/160158690', 'video');
+  assert.equal(posts.at(-1).cookies, undefined);
+  assert.equal(reads.length, count + 1); // 仅 headersFor 读取 url 本身，不调用 domain 级 loginCookies
+});
