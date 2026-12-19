@@ -2,7 +2,7 @@
 
 ## 1.0.6 · 2026-12-20（开发版）
 
-- Fixed an issue that could make transcribed subtitles appear too early before speech or during pauses.
+- Fixed transcribed subtitles appearing too early and the first English word after a pause flashing briefly on its own.
 - Bilingual subtitles now wrap at Chinese phrase boundaries when possible, reducing single-character lines. Translating again or exporting subtitles for editing keeps wrapped Chinese and original text separate.
 
 ## 1.0.5 · 2026-12-20（开发版）

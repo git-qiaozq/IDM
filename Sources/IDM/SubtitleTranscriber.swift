@@ -316,17 +316,30 @@ enum SubtitleTranscriber {
 
         var result: [SubtitlePolisher.Cue] = []
         var usedAnyDTW = false
+        var previousTimed = false
+        let minPhraseMs = 650
+        let maxPhraseChars = 68
 
-        func appendCue(text rawText: String, startMs: Int, endMs: Int) {
+        func appendCue(text rawText: String, startMs: Int, endMs: Int, timed: Bool) {
             let cleaned = rawText
                 .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty else { return }
+            defer { previousTimed = timed }
             let clampedStart = max(0, startMs)
             let clampedEnd = max(clampedStart + 300, endMs)
             // 避免与上一条字幕时间重叠：优先保证新开口的字幕准时出现
-            if !result.isEmpty && result[result.count - 1].endMs > clampedStart {
-                let prev = result[result.count - 1]
+            if let prev = result.last, prev.endMs > clampedStart {
+                // Whisper 有时恰好在停顿后的第一个英文词处分段。若直接截短会让这个词一闪而过。
+                // 只合并有逐词时间、明显接续的短句，保留独立回答、说话人标记和原始段级时间。
+                if timed && previousTimed, (0..<minPhraseMs).contains(clampedStart - prev.startMs),
+                   prev.text.allSatisfy({ $0.isASCII && $0.isLetter }),
+                   rawText.first?.isWhitespace == true, cleaned.first?.isLowercase == true,
+                   prev.text.count + 1 + cleaned.count <= maxPhraseChars {
+                    result[result.count - 1].text += " " + cleaned
+                    result[result.count - 1].endMs = max(prev.endMs, clampedEnd)
+                    return
+                }
                 let trimmedEnd = max(prev.startMs + 10, clampedStart - 40)
                 result[result.count - 1].endMs = min(prev.endMs, trimmedEnd)
             }
@@ -357,7 +370,7 @@ enum SubtitleTranscriber {
             let sentences = text.replacingOccurrences(of: #"(?<=[.!?])\s+(?=[A-Z])"#,
                                                        with: "\n", options: .regularExpression)
             let phrases = sentences.split(separator: "\n").flatMap { sentence in
-                SubtitlePolisher.splitTextNaturally(String(sentence), maxChars: 68, isCJK: false)
+                SubtitlePolisher.splitTextNaturally(String(sentence), maxChars: maxPhraseChars, isCJK: false)
             }
             guard phrases.count > 1 else { return [tokens] }
 
@@ -372,7 +385,7 @@ enum SubtitleTranscriber {
             offset = 0
             for (index, token) in tokens.enumerated() {
                 if index > start, offsets.contains(offset), token.dtwMs >= 0,
-                   token.dtwMs - tokens[start].dtwMs >= 650 {
+                   token.dtwMs - tokens[start].dtwMs >= minPhraseMs {
                     groups.append(Array(tokens[start..<index]))
                     start = index
                 }
@@ -403,7 +416,7 @@ enum SubtitleTranscriber {
 
             let dtwValues = tokens.compactMap { $0.dtwMs >= 0 ? $0.dtwMs : nil }
             guard !dtwValues.isEmpty else {
-                appendCue(text: segText, startMs: segFromMs, endMs: segToMs)
+                appendCue(text: segText, startMs: segFromMs, endMs: segToMs, timed: false)
                 continue
             }
             usedAnyDTW = true
@@ -433,7 +446,7 @@ enum SubtitleTranscriber {
                 let startMs = max(0, firstDtw - leadInMs)
                 if isIsolatedSilenceHallucination(text, startMs: startMs) { continue }
                 let endMs = max(lastDtw + tailHoldMs, startMs + minDisplayMs)
-                appendCue(text: text, startMs: startMs, endMs: endMs)
+                appendCue(text: text, startMs: startMs, endMs: endMs, timed: true)
             }
         }
 

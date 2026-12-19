@@ -76,6 +76,34 @@ struct WhisperTimingTests {
         #expect(cues.map(\.endMs) == [3500, 9100])
     }
 
+    @Test func wordAfterPauseStaysWithItsSentenceAcrossWhisperSegments() throws {
+        let json = #"""
+        {"transcription":[
+          {"text":"We wait. Everything","tokens":[{"text":" We","t_dtw":732},{"text":" wait.","t_dtw":872},{"text":" Everything","t_dtw":1222}]},
+          {"text":" is broken.","tokens":[{"text":" is","t_dtw":1246},{"text":" broken.","t_dtw":1314}]}
+        ]}
+        """#
+        let cues = try #require(SubtitleTranscriber.cuesFromWhisperJSON(Data(json.utf8)))
+        #expect(cues.map(\.text) == ["We wait.", "Everything is broken."])
+        #expect(cues.map(\.startMs) == [7120, 12020])
+        #expect(cues.map(\.endMs) == [9020, 13440])
+    }
+
+    @Test func shortCompleteRepliesAndUntimedSegmentsRemainSeparate() throws {
+        let json = #"""
+        {"transcription":[
+          {"text":"Stop!","tokens":[{"text":" Stop!","t_dtw":100}]},
+          {"text":" please","tokens":[{"text":" please","t_dtw":150}]},
+          {"text":"go","offsets":{"from":1700,"to":2300}},
+          {"text":" ahead.","tokens":[{"text":" ahead.","t_dtw":224}]},
+          {"text":"Hello","tokens":[{"text":" Hello","t_dtw":340}]},
+          {"text":"- Hi.","tokens":[{"text":" - Hi.","t_dtw":360}]}
+        ]}
+        """#
+        let cues = try #require(SubtitleTranscriber.cuesFromWhisperJSON(Data(json.utf8)))
+        #expect(cues.map(\.text) == ["Stop!", "please", "go", "ahead.", "Hello", "- Hi."])
+    }
+
     @Test func acceptsLongOptionAloneAndFallsBackWhenHelpIsUnavailable() async throws {
         try await fixture(help: "--no-flash-attn [false]") { root, tools in
             #expect(SubtitleTranscriber.wordTimingArguments(for: tools, in: root) ==
