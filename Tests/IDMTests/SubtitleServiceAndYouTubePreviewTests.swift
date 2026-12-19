@@ -47,6 +47,21 @@ struct YouTubePreviewTests {
         }
     }
 
+    @MainActor @Test func explicitOrChangedTitleWinsEvenWhenItMatchesThePlaceholder() async {
+        let store = DownloadStore(startServices: false)
+        let tracker = Requests()
+        let preview = YouTubePreview { await tracker.respond($0) }
+        let links = ["https://youtu.be/abcdef12345"]
+        let named = NewTaskModel(links: links, headers: [:], name: L("YouTube 视频"), store: store)
+        await named.checkVideoTitle(using: preview)
+        #expect(named.title == L("YouTube 视频"))
+        let edited = NewTaskModel(links: links, headers: [:], name: nil, store: store)
+        edited.title = L("YouTube 视频")
+        await edited.checkVideoTitle(using: preview)
+        #expect(edited.title == L("YouTube 视频"))
+        #expect(await tracker.urls.isEmpty)
+    }
+
     @Test func incompletePageChecksDownloaderAgainAndOnlyCachesSuccess() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
