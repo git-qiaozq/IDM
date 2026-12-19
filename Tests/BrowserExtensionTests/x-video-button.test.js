@@ -57,6 +57,7 @@ function setup(page = feed, resources = []) {
     elementFromPoint: () => video, querySelectorAll: s => s === 'video' ? [other, video] : [],
     addEventListener(type, fn) { if (type === 'mousemove') move = fn; }
   };
+  require('./button-dom.cjs')(document);
   vm.runInNewContext(source('video-button') + '\ninstallIDMVideoButton()', {
     chrome: { runtime: { ...chrome.runtime, onMessage: undefined } }, URL, location, document, AbortController,
     PerformanceObserver: class {

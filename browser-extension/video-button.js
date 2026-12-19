@@ -40,7 +40,9 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   // 沿用 Resources/icon/icon.html 的图形，去掉图标画布的外边距。
   // 自定义站点只注入本函数，内联 SVG 无需向网页公开扩展资源。
   const size = 32;
-  root.innerHTML = `<style>
+  // 兼容限制 HTML 字符串注入的页面，保留原图形和各状态的反馈。
+  const style = document.createElement("style");
+  style.textContent = `
     button { display: block; width: ${size}px; height: ${size}px; padding: 0; border: 0;
       border-radius: 22.45%; background: transparent; cursor: pointer; box-shadow: 0 2px 8px #0005; }
     button:hover:enabled { filter: brightness(1.08); }
@@ -60,35 +62,50 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
       .busy { transform-origin: center; animation: spin .85s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
     }
-  </style><button type="button" aria-live="polite"><svg viewBox="100 100 824 824" aria-hidden="true">
-    <defs>
-      <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#ff8f2a"/><stop offset="1" stop-color="#d9480f"/>
-      </linearGradient>
-      <radialGradient id="top" cx="512" cy="120" r="620" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="white" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff1e4"/>
-      </linearGradient>
-      <filter id="ash" x="-30%" y="-30%" width="160%" height="160%">
-        <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#7a2500" flood-opacity=".4"/>
-      </filter>
-    </defs>
-    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#top)"/>
-    <g class="mark" filter="url(#ash)">
-      <path d="M560 196 L410 470 H520 L452 610 H330 L512 806 L694 610 H566 L640 452 H534 L652 196 Z" fill="url(#white)"/>
-      <rect x="300" y="842" width="424" height="34" rx="17" fill="#fff"/>
-    </g>
-    <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2"/>
-    <g fill="none" stroke="white" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
-      <path class="feedback busy" d="M512 285 A227 227 0 1 1 285 512"/>
-      <path class="feedback done" d="M296 518 L449 666 L737 360"/>
-      <path class="feedback fail" d="M512 285 V555 M512 725 V728"/>
-    </g>
-  </svg></button>`;
-  const button = root.querySelector("button");
+  `;
+  function svgNode(name, attributes, ...children) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    node.append(...children);
+    return node;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("aria-live", "polite");
+  button.append(
+    svgNode("svg", {"viewBox": "100 100 824 824", "aria-hidden": "true"},
+      svgNode("defs", {},
+        svgNode("linearGradient", {"id": "bg", "x1": "0", "y1": "0", "x2": "0", "y2": "1"},
+          svgNode("stop", {"offset": "0", "stop-color": "#ff8f2a"}),
+          svgNode("stop", {"offset": "1", "stop-color": "#d9480f"})
+        ),
+        svgNode("radialGradient", {"id": "top", "cx": "512", "cy": "120", "r": "620", "gradientUnits": "userSpaceOnUse"},
+          svgNode("stop", {"offset": "0", "stop-color": "#fff", "stop-opacity": ".28"}),
+          svgNode("stop", {"offset": "1", "stop-color": "#fff", "stop-opacity": "0"})
+        ),
+        svgNode("linearGradient", {"id": "white", "x1": "0", "y1": "0", "x2": "0", "y2": "1"},
+          svgNode("stop", {"offset": "0", "stop-color": "#fff"}),
+          svgNode("stop", {"offset": "1", "stop-color": "#fff1e4"})
+        ),
+        svgNode("filter", {"id": "ash", "x": "-30%", "y": "-30%", "width": "160%", "height": "160%"},
+          svgNode("feDropShadow", {"dx": "0", "dy": "16", "stdDeviation": "16", "flood-color": "#7a2500", "flood-opacity": ".4"})
+        )
+      ),
+      svgNode("rect", {"x": "100", "y": "100", "width": "824", "height": "824", "rx": "185", "fill": "url(#bg)"}),
+      svgNode("rect", {"x": "100", "y": "100", "width": "824", "height": "824", "rx": "185", "fill": "url(#top)"}),
+      svgNode("g", {"class": "mark", "filter": "url(#ash)"},
+        svgNode("path", {"d": "M560 196 L410 470 H520 L452 610 H330 L512 806 L694 610 H566 L640 452 H534 L652 196 Z", "fill": "url(#white)"}),
+        svgNode("rect", {"x": "300", "y": "842", "width": "424", "height": "34", "rx": "17", "fill": "#fff"})
+      ),
+      svgNode("rect", {"x": "101", "y": "101", "width": "822", "height": "822", "rx": "184", "fill": "none", "stroke": "#fff", "stroke-opacity": ".22", "stroke-width": "2"}),
+      svgNode("g", {"fill": "none", "stroke": "white", "stroke-width": "76", "stroke-linecap": "round", "stroke-linejoin": "round"},
+        svgNode("path", {"class": "feedback busy", "d": "M512 285 A227 227 0 1 1 285 512"}),
+        svgNode("path", {"class": "feedback done", "d": "M296 518 L449 666 L737 360"}),
+        svgNode("path", {"class": "feedback fail", "d": "M512 285 V555 M512 725 V728"})
+      )
+    )
+  );
+  root.append(style, button);
   function setState(state, xError = "") {
     button.dataset.state = state;
     if (xError) button.dataset.xError = "true"; else delete button.dataset.xError;

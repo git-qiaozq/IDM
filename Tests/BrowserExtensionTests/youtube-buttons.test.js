@@ -60,6 +60,7 @@ function setup() {
       }
     }
   };
+  require('./button-dom.cjs')(document);
   const page = vm.createContext({
     chrome, document, location: new URL(watch), innerWidth: 1512, innerHeight: 763,
     clearTimeout() {}, setTimeout() {}, addEventListener() {}, AbortController,

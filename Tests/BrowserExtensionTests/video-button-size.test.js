@@ -22,6 +22,7 @@ function player(hostname, width, height) {
     elementFromPoint: () => video,
     addEventListener: listen
   };
+  require('./button-dom.cjs')(document);
   script.runInNewContext({
     chrome: { runtime: { id: 'test' } }, location: { hostname }, document,
     innerWidth: 1200, innerHeight: 900, addEventListener: listen, AbortController, clearTimeout

@@ -50,6 +50,7 @@ const page = vm.createContext({ chrome, AbortController, innerWidth: 1200, inner
     addEventListener(type, fn) { if (type === 'mousemove') move = fn; }
   }
 });
+require('./button-dom.cjs')(page.document);
 const worker = vm.createContext({ URL, AbortSignal, crypto: webcrypto, TextEncoder, btoa, chrome,
   fetch: async (url, options) => {
     assert.equal(url, 'http://127.0.0.1:6800/extension/custom-video-buttons');
@@ -77,9 +78,10 @@ const custom = vm.runInContext(js('custom-buttons') + '\ncustomButtons', worker)
   assert.equal(host.style.top, '32px');
   const icon = fs.readFileSync('Resources/icon/icon.html', 'utf8');
   const arrow = icon.match(/<path d="([^"]+)"/)[1];
-  const markup = shadow.innerHTML.match(/<button\b[^>]*>([\s\S]+)<\/button>/)[1];
-  assert.ok(markup.includes(arrow), '悬浮按钮使用应用图标的闪电箭头');
-  assert.equal(markup.replace(/<[^>]+>/g, '').trim(), '', '按钮不能显示文字');
+  assert.equal(button.icon.name, 'svg');
+  const paths = button.icon.children.flatMap(node => node.children).filter(node => node.name === 'path');
+  assert.ok(paths.some(node => node.attributes.d === arrow), '悬浮按钮使用应用图标的闪电箭头');
+  assert.deepEqual(paths.slice(-3).map(node => node.attributes.class), ['feedback busy', 'feedback done', 'feedback fail']);
   function checkState(state) {
     assert.equal(button.dataset.state, state);
     assert.equal(button.disabled, state !== 'idle');
