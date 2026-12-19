@@ -1440,3 +1440,4 @@
 "无法导出英文原字幕，请检查保存位置。" = "Couldn’t export the English subtitles. Check the save location.";
 "未能恢复原字幕，请检查备份或同名文件。" = "Couldn’t restore the original subtitles. Check the backup or a file with the same name.";
 "同一文件夹中有同名视频，请先给其中一个改名，再处理字幕。" = "Two videos in this folder have the same name. Rename one before processing subtitles.";
+"%@。请检查服务状态，稍后再试。" = "%@. Check the service status and try again later.";

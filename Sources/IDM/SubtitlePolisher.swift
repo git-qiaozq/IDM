@@ -2815,7 +2815,7 @@ enum SubtitlePolisher {
             case 402: return (false, [], L("账户余额不足（402）。请在服务商处检查余额与用量限额。"))
             case 429: return (false, [], L("请求太频繁，稍后再试"))
             case 404: break
-            default: return (false, [], String(localized: "服务返回错误（\(modelsStatus)）"))
+            default: return (false, [], String(format: L("%@。请检查服务状态，稍后再试。"), String(localized: "服务返回错误（\(modelsStatus)）")))
             }
         } catch {
             return (false, [], L("连接不上，请检查接口地址和网络"))
