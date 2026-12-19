@@ -43,3 +43,28 @@ test('嵌入视频优先于字幕，嵌套网页去重且不接受相似域名�
   assert.deepEqual(Array.from(items,i=>i.url),['https://vimeo.com/123','https://www.youtube.com/watch?v=abcdefghijk','https://example.org/s.vtt']);
   assert.ok(items[0].stream && items[1].stream);
 });
+
+test('内嵌播放器交接只接受来源框架的编号，开关关闭、页面变化或假域名时停止',async()=>{
+  const tab={id:123,url:'https://example.org/course'};
+  let current=tab;
+  const sent=[];
+  const env={URL,videoDetection:{paused:false},chrome:{tabs:{get:async()=>current}},
+    sendToApp:async(...args)=>{sent.push(args);return true;}};
+  vm.runInNewContext(source.slice(source.indexOf('async function downloadEmbed('),source.indexOf('// 弹出面板发来的请求')),env);
+  const play=(url,path=new URL(url).pathname)=>env.downloadEmbed({url,tab,frameId:4},path);
+  assert.ok(await play('https://player.vimeo.com/video/123?autoplay=1'));
+  assert.ok(await play('https://www.youtube-nocookie.com/embed/abcdefghijk'));
+  for(const url of ['https://player.vimeo.com.example.org/video/123','https://www.youtube.com/watch?v=abcdefghijk',
+                     'https://player.vimeo.com/video/123more','https://evil.example.org/embed/abcdefghijk']) {
+    assert.ok(!await play(url));
+  }
+  const player='https://player.vimeo.com/video/456';
+  assert.ok(!await play(player,'/video/123'));
+  env.videoDetection.paused=true;
+  assert.ok(!await play(player));
+  env.videoDetection.paused=false;
+  current={...tab,url:'https://example.org/next'};
+  assert.ok(!await play(player));
+  assert.deepEqual(sent.map(a=>a[0]),['https://vimeo.com/123','https://www.youtube.com/watch?v=abcdefghijk']);
+  assert.ok(sent.every(([url,ref])=>url===ref));
+});

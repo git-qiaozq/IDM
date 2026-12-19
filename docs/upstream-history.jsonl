@@ -25,3 +25,4 @@
 {"date": "2026-12-19", "source": "b4f095ff6269071c7add39462fdfb58fb2c6526a", "status": "partial", "reason": "恢复新片场浏览器提取并优选清晰度和标题", "title": "恢复新片场浏览器提取并优先选择最高清晰度与标题"}
 {"date": "2026-12-19", "source": "e0d63c0edfda2c32855fa42260b7c1024c25c750", "status": "partial", "reason": "补充新片场清晰度提示", "title": "新片场确认框与悬停按钮补充按当前清晰度下载说明"}
 {"date": "2026-12-19", "source": "23a213a19bf84b94c53fae320800e65a33076b21", "status": "partial", "reason": "扩展扫描第三方页面内嵌视频", "title": "扩展扫描本页支持识别第三方网页内嵌 Vimeo 与 YouTube 视频"}
+{"date": "2026-12-19", "source": "eedb8ece54c9d3cfcd36c9aaf626c134400e41d1", "status": "partial", "reason": "支持内嵌视频播放器悬浮下载并保留本地全局侦测设置", "title": "支持第三方网页内嵌 Vimeo 与 YouTube 播放器显示下载角标"}

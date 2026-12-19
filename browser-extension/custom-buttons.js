@@ -4,11 +4,11 @@ const customButtons = (() => {
   let reading;
   const videoPatterns = chrome.runtime.getManifest?.().content_scripts?.find(s => s.js?.includes("video-button.js"))?.matches
     || ["*://*.youtube.com/*", "*://*.x.com/*", "*://*.twitter.com/*"];
-  const videoHosts = videoPatterns.map(pattern => new URL(pattern.replace("*://*.", "https://")).hostname);
+  const videoHosts = videoPatterns.map(pattern => new URL(pattern.replace("*://", "https://").replace("://*.", "://")));
 
   function notify(tabId, paused) {
-    return chrome.tabs.sendMessage(tabId, { type: paused ? "pauseVideoDetection" : "resumeVideoDetection" },
-      { frameId: 0 }).catch(() => {});
+    // 侦测开关同时通知子框架内的播放器。
+    return chrome.tabs.sendMessage(tabId, { type: paused ? "pauseVideoDetection" : "resumeVideoDetection" }).catch(() => {});
   }
 
   async function readRules() {
@@ -36,7 +36,9 @@ const customButtons = (() => {
     await globalThis.videoDetection?.ready;
     if (globalThis.videoDetection?.paused) return;
     const url = new URL(tab.url);
-    const builtIn = videoHosts.some(host => url.hostname === host || url.hostname.endsWith("." + host));
+    const builtIn = videoHosts.some(({hostname, pathname}) =>
+      (url.hostname === hostname || url.hostname.endsWith("." + hostname)) &&
+      url.pathname.startsWith(pathname.replace(/\*$/, "")));
     if (url.username || url.password || (!tab.active && !(restoreOpen && builtIn))) return;
     const token = {};
     pending.set(tab.id, token);

@@ -22,6 +22,11 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   };
   const hostName = location.hostname.toLowerCase();
   const isYouTube = !customPage && /(^|\.)youtube\.com$/.test(hostName);
+  const isEmbed = !customPage && (
+    (hostName === "player.vimeo.com" && /^\/video\/\d+\/?$/.test(location.pathname)) ||
+    (/^(www\.)?youtube(-nocookie)?\.com$/.test(hostName) && /^\/embed\/[\w-]{11}\/?$/.test(location.pathname))
+  );
+  const playerPath = isEmbed ? location.pathname : null;
   const isFacebook = !customPage && /(^|\.)facebook\.com$/.test(hostName);
   const isX = !customPage && /(^|\.)(x|twitter)\.com$/.test(hostName);
   const isBilibiliLiveHome = /(^|\.)live\.bilibili\.com$/.test(hostName) && !/^\/(?:blanc\/)?\d+(?:\/|$)/.test(location.pathname);
@@ -30,6 +35,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   const isPixabay = !customPage && /(^|\.)pixabay\.com$/.test(hostName);
   // 按长短边过滤信息流小预览，横竖屏共用门槛。素材站仍按卡片宽高判断。
   function isLargeEnough({ width, height }) {
+    if (isEmbed) return width >= 240 && height >= 135;
     if (isStockSite) return width >= 180 && height >= 100;
     return Math.max(width, height) >= 400 && Math.min(width, height) >= 225;
   }
@@ -379,14 +385,15 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   function largeVideoAt(x, y) {
     // 放大播放器盖在信息流上方时，不能选到后面的原页面视频。
     const dialog = isX && document.elementFromPoint(x, y)?.closest?.('[role="dialog"]');
-    for (const v of (dialog || document).querySelectorAll("video")) {
+    const selector = isEmbed ? "video, #player, #movie_player, .player, .html5-video-player" : "video";
+    for (const v of (dialog || document).querySelectorAll(selector)) {
       const base = v.getBoundingClientRect();
       if (isHeroBackgroundVideo(v, base)) continue;
       if (x < base.left || x > base.right || y < base.top || y > base.bottom) continue;
       const r = visibleRect(v, base);
       if (isX && (r.width < size + 24 || r.height < size + 12)) continue;
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-      if (isYouTube) {
+      if (isYouTube && !isEmbed) {
         const id = youtubeTarget(v);
         if (id === null) continue;
         if (id && r.width >= 240 && r.height >= 135) return v;
@@ -417,15 +424,16 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     const base = video.getBoundingClientRect();
     const r = visibleRect(video, base);
     if (isX && r.width < size + 24) return hide(true);
-    if (isYouTube && (previewID === null || previewID !== youtubeTarget(video))) return hide(true);
+    if (isEmbed && location.pathname !== playerPath) return hide(true);
+    if (isYouTube && !isEmbed && (previewID === null || previewID !== youtubeTarget(video))) return hide(true);
     const preview = isYouTube && previewID && r.width >= 240 && r.height >= 135;
-    const clip = customPage || isYouTube || isX;
+    const clip = customPage || isYouTube || isX || isEmbed;
     const useLeft = isPixabay && r.width < 560;
     const anchorX = useLeft ? r.left + 12 : (clip ? Math.min(innerWidth, r.right) : r.right) - 12;
     let top = (clip ? Math.max(r.top, 0) : r.top) + 12;
     if (isX && !document.fullscreenElement) top = Math.max(top, 64);
     // YouTube 顶栏固定在窗口上方，滚动后将按钮放在顶栏以下的可见画面内。
-    if (isYouTube && !document.fullscreenElement) {
+    if (isYouTube && !isEmbed && !document.fullscreenElement) {
       const bar = document.querySelector("#masthead-container, ytd-masthead")?.getBoundingClientRect();
       if (bar && bar.left <= anchorX && bar.right >= anchorX && bar.top <= top && bar.bottom > 0) {
         top = Math.max(top, bar.bottom + 12);
@@ -498,13 +506,17 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
 
   button.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (button.disabled || (isX && !e.isTrusted)) return;
+    if (button.disabled || ((isX || isEmbed) && !e.isTrusted)) return;
     setState("busy");
     let ok = false;
     let xError = "";
     try {
       const card = isStockSite && video ? stockCardInfo(video) : null;
-      if (isFacebook) {
+      if (isEmbed) {
+        if (video?.isConnected && playerPath === location.pathname) {
+          ok = (await chrome.runtime.sendMessage({type: "downloadEmbed", playerPath}))?.ok === true;
+        }
+      } else if (isFacebook) {
         const match = typeof facebookVideoSelection === "function" && facebookVideoSelection(location.href, document, video);
         if (!match?.url) {
           xError = zh ? "无法确定视频，请打开详情页重试" : "Open the video details and try again";

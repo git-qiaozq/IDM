@@ -216,3 +216,23 @@ test('后台只允许 YouTube 当前顶层页面交接预览，拒绝跨站、�
   const exact = url+'watch?v=abc12345_-Z';
   assert.deepEqual(sent,[[exact,exact,undefined,7]]);
 });
+
+test('内嵌播放器未开始播放时，悬浮按钮也能交接当前框架的作品', async () => {
+  for (const url of ['https://player.vimeo.com/video/123','https://www.youtube-nocookie.com/embed/abcdefghijk',
+                      'https://www.youtube.com/embed/abcdefghijk']) {
+    const h = setup();
+    h.page.location = new URL(url);
+    h.document.hidden = false;
+    h.document.querySelectorAll = s => s.includes('#player') ? [h.video] : [];
+    vm.runInContext(script('video-button') + '\ninstallIDMVideoButton()', h.page);
+    h.emit('mousemove',{clientX:200,clientY:130,composedPath:()=>[]});
+    const host = h.elements[0];
+    assert.equal(host.style.display,'block');
+    const click=isTrusted=>host.button.click({isTrusted,preventDefault(){},stopPropagation(){}});
+    await click(false);
+    assert.equal(h.messages.length,0);
+    await click(true);
+    assert.equal(h.messages[0].type,'downloadEmbed');
+    assert.equal(h.messages[0].playerPath,new URL(url).pathname);
+  }
+});

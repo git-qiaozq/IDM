@@ -1127,8 +1127,29 @@ async function handleGitHubPackage(raw, sender) {
   }
 }
 
+// 只按消息来源播放器的地址确定作品，不能把外层网页、第三方请求头或任意目标交给应用。
+async function downloadEmbed(sender, playerPath) {
+  await videoDetection.ready;
+  if (videoDetection.paused || !Number.isInteger(sender.tab?.id)) return false;
+  const page = new URL(sender.url);
+  if (page.protocol !== "https:" || page.port || page.username || page.password ||
+      page.pathname !== playerPath) return false;
+  const yt = /^(www\.)?youtube(-nocookie)?\.com$/.test(page.hostname)
+    && page.pathname.match(/^\/embed\/([\w-]{11})\/?$/);
+  const vimeo = page.hostname === "player.vimeo.com" && page.pathname.match(/^\/video\/(\d+)\/?$/);
+  if (!yt && !vimeo) return false;
+  const tab = await chrome.tabs.get(sender.tab.id);
+  if (tab.url !== sender.tab.url || videoDetection.paused) return false;
+  const url = yt ? "https://www.youtube.com/watch?v=" + yt[1] : "https://vimeo.com/" + vimeo[1];
+  return sendToApp(url, url, undefined, tab.id);
+}
+
 // 弹出面板发来的请求
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg.type === "downloadEmbed") {
+    downloadEmbed(_sender, msg.playerPath).then(ok => reply({ok}), () => reply({ok:false}));
+    return true;
+  }
   if (msg.type === "githubReleasePackage") {
     void handleGitHubPackage(msg, _sender).then(reply);
     return true;
