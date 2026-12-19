@@ -342,10 +342,11 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   function place() {
     if (!video?.isConnected) return hide(true);
     const r = video.getBoundingClientRect();
-    const clip = customPage || isYouTube;
+    const clip = customPage || isYouTube || isX;
     const useLeft = isPixabay && r.width < 560;
     const anchorX = useLeft ? r.left + 12 : (clip ? Math.min(innerWidth, r.right) : r.right) - 12;
     let top = (clip ? Math.max(r.top, 0) : r.top) + 12;
+    if (isX && !document.fullscreenElement) top = Math.max(top, 64);
     // YouTube 顶栏固定在窗口上方，滚动后将按钮放在顶栏以下的可见画面内。
     if (isYouTube && !document.fullscreenElement) {
       const bar = document.querySelector("#masthead-container, ytd-masthead")?.getBoundingClientRect();
