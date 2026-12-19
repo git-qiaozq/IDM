@@ -1,5 +1,14 @@
 # What's New
 
+## 1.0.4 · 2026-12-20（开发版）
+
+- New YouTube tasks fetch the video title. If the page lists no captions, IDM checks again for original subtitles.
+- When quitting during a download, transcription, translation or export, you can keep tasks running in the background. IDM still quits immediately when idle.
+- When automatic subtitles are skipped for a post with multiple videos, IDM explains how to process each video separately.
+- Videos without a title show the site name. For sign-in or viewing permission issues, you can open the original page from the failed task.
+- Double-clicking a downloaded archive or script selects it in Finder to prevent accidental extraction or execution.
+- The menu bar shows download stages and subtitle progress. Click a task to find it in the list. With notifications enabled, IDM lets you know when translation finishes.
+
 ## 1.0.3 · 2026-12-19（开发版）
 
 - When downloading an entire X or Instagram post, IDM numbers videos to avoid name collisions and groups them in one folder. The button on an individual X video still selects just that video.
