@@ -1470,3 +1470,5 @@
 "快手视频" = "Kuaishou video";
 "微博视频" = "Weibo video";
 "Instagram 视频" = "Instagram video";
+"在 %@ 打开" = "Open on %@";
+"在默认浏览器中打开原视频页，确认登录状态和观看权限。" = "Open the original video page in your default browser to check sign-in and viewing permissions.";

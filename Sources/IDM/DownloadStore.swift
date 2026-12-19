@@ -39,6 +39,7 @@ struct Item: Identifiable, Equatable {
     var fileGone = false        // 下完后文件被用户在访达里删了或移走（硬盘没插不算）
     var avgSpeed: Int64 = 0     // 平滑后的速度，算剩余时间用；瞬时速度跳得厉害，行内和顶部估算会对不上
     var cleanupNotice: String?
+    var failurePage: VideoFailurePage? = nil
     var failureContext: Diagnostics.Context? = nil
     var subtitleNotice: String?
     var subtitleResultStatus: SubtitlePolisher.ProcessingResult.Status? = nil
@@ -4262,7 +4263,10 @@ final class DownloadStore: ObservableObject {
                     linkKey: videoLinkKey, subtitleNotice: j.subtitleNotice.map(SubtitleExportCaution.compactDisplay), subtitleResultStatus: j.subtitleResultStatus, videoStage: j.state == .running ? (j.stage ?? .preparing) : nil,
                     mediaItemIndex: j.mediaItemIndex, mediaItemCount: j.mediaItemCount,
                     isLive: j.isLive == true, progressOverride: j.progress, estimatedTotal: j.estimatedTotal)
-        if j.state == .failed { it.failureContext = j.failureContext }
+        if case .failed(let message) = status {
+            it.failureContext = j.failureContext
+            it.failurePage = VideoFailurePage(link: j.url, message: message, code: j.failureContext?.code)
+        }
         if j.state == .done, j.subtitleProcessing == true {
             let label = j.stage == .transcribing ? L("正在转写语音") : L("正在翻译字幕")
             it.localProcessing = Item.LocalProcessing(label: label, detail: j.subtitleNotice, progress: max(0.05, min(0.99, j.progress ?? 0.05)), kind: j.stage == .transcribing ? .transcribing : .translating)

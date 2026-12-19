@@ -37,4 +37,46 @@ struct VideoPageTests {
         #expect(VideoSiteRunner.siteName("https://x.com.example.org/status/1234") == "x.com.example.org")
         #expect(VideoSiteRunner.siteName("https://www.xinpianchang.com/a123") == "新片场")
     }
+
+    @MainActor @Test func failedVideoOffersItsOriginalPageWithoutChangingDownloadRouting() throws {
+        let url = "https://vimeo.com/1234"
+        var job = VideoJob(url: url, title: url, site: "Vimeo", state: .failed, error: "此视频需要登录或相应的观看权限")
+        let item = DownloadStore.item(from: job)
+        let page = try #require(item.failurePage)
+        #expect(page.url.absoluteString == url)
+        #expect(page.buttonTitle == String(format: L("在 %@ 打开"), "Vimeo"))
+        #expect(item.link.isEmpty && item.linkKey == DownloadStore.linkKey(url))
+        #expect(Diagnostics.failureMessage(for: item) != nil)
+        job.state = .running
+        #expect(DownloadStore.item(from: job).failurePage == nil)
+        job.state = .done
+        #expect(DownloadStore.item(from: job).failurePage == nil)
+    }
+
+    @Test func loginAndVerificationOpenTheRightSite() throws {
+        let youtube = try #require(VideoFailurePage(link: "https://youtu.be/abcdefghijk?list=private&si=secret",
+                                                   message: "Sign in to confirm you’re not a bot"))
+        #expect(youtube.url.absoluteString == "https://www.youtube.com/watch?v=abcdefghijk")
+        let bilibili = "https://www.bilibili.com/video/BV1xx411c7mD?p=2"
+        #expect(VideoFailurePage(link: bilibili, message: "This video requires sign-in or viewing permissions.")?.url.absoluteString == bilibili)
+        #expect(VideoFailurePage(link: bilibili, message: "HTTP Error 403")?.site == "B 站")
+        #expect(VideoFailurePage(link: bilibili, message: "old message", code: "VR-03")?.site == "B 站")
+        let custom = VideoFailurePage(link: "https://clips.example.org/watch/1", message: "Authorization failed. Reload page.",
+                                      customDomains: ["example.org"])
+        #expect(custom?.buttonTitle == L("在浏览器打开"))
+    }
+
+    @Test func unrelatedFailuresAndDirectMediaNeverOpenInTheBrowser() {
+        let msg = "Login required"
+        for link in ["https://vimeo.com.evil.invalid/123", "file:///tmp/run.command", "idm://add?url=a",
+                     "https://user:pass@vimeo.com/123", "https://www.youtube.com/playlist?list=secret",
+                     "https://vimeo.com/media/master.m3u8?sig=secret", "https://vimeo.com/file.mp4",
+                     "https://cdn.example.org/private.mpd", "https://example.org/clip", "ftp://vimeo.com/123"] {
+            #expect(VideoFailurePage(link: link, message: msg, customDomains: []) == nil)
+        }
+        for message in ["已取消下载", "缺少 FFmpeg", "连接超时", "此视频在当前地区不可用", "HTTP Error 429", "DRM protected"] {
+            #expect(VideoFailurePage(link: "https://vimeo.com/123", message: message) == nil)
+        }
+        #expect(VideoFailurePage(link: "https://vimeo.com/123", message: "下载已取消", code: "VR-03") == nil)
+    }
 }

@@ -1277,6 +1277,13 @@ struct TaskRow: View {
                                 .buttonStyle(.plain)
                                 .fixedSize()
                             }
+                        } else if let page = item.failurePage {
+                            Button(page.buttonTitle) { NSWorkspace.shared.open(page.url) }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.tint)
+                                .fixedSize()
+                                .help(L("在默认浏览器中打开原视频页，确认登录状态和观看权限。"))
                         } else if m.contains("设置") || m.contains("组件") || m.contains("FFmpeg") || m.contains("科学上网") || m.contains("字幕") {
                             SettingsLink {
                                 Text("打开设置")
