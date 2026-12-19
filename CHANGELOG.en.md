@@ -1,45 +1,20 @@
 # What's New
 
-## 1.0.6 · 2026-12-20（开发版）
+## 1.1.0 · 2026-12-20
 
-- Fixed transcribed subtitles appearing too early and the first English word after a pause flashing briefly on its own.
-- Bilingual subtitles now wrap at Chinese phrase boundaries when possible, reducing single-character lines. Translating again or exporting subtitles for editing keeps wrapped Chinese and original text separate.
-
-## 1.0.5 · 2026-12-20（开发版）
-
-- If IDM starts in the background, it now warns you about active tasks before quitting even when the main window has never opened.
-
-## 1.0.4 · 2026-12-20（开发版）
-
-- New YouTube tasks fetch the video title. If the page lists no captions, IDM checks again for original subtitles.
-- When quitting during a download, transcription, translation or export, you can keep tasks running in the background. IDM still quits immediately when idle.
-- When automatic subtitles are skipped for a post with multiple videos, IDM explains how to process each video separately.
-- Videos without a title show the site name. For sign-in or viewing permission issues, you can open the original page from the failed task.
-- Double-clicking a downloaded archive or script selects it in Finder to prevent accidental extraction or execution.
-- The menu bar shows download stages and subtitle progress. Click a task to find it in the list. With notifications enabled, IDM lets you know when translation finishes.
-
-## 1.0.3 · 2026-12-19（开发版）
-
-- When downloading an entire X or Instagram post, IDM numbers videos to avoid name collisions and groups them in one folder. The button on an individual X video still selects just that video.
-- The full extension can use your Vimeo sign-in and lets you choose the video quality. Use the hover button or Scan Page for Vimeo and YouTube players embedded on other websites.
-- Improved title and quality detection on Xinpianchang. Download Douban trailers with cover previews and duplicate detection.
-- The full extension can hand installers and archives from GitHub release pages directly to IDM.
-- Choose quality, subtitles and a destination again when downloading a video a second time.
-- Export the original English subtitles separately after creating bilingual subtitles. IDM protects existing subtitle files and reports fewer false positives for untranslated brand names.
-- When exporting a video with subtitles, IDM tries to install missing video tools and resumes the export automatically.
-
-## 1.0.2 · 2026-12-19（开发版）
-
-- Fixed missing download buttons on some X pages. Buttons stay within the visible video when scrolling or moving through a carousel.
-- Fixed YouTube home page previews sending the home page link instead of the selected video.
-- Baidu Netdisk now retains partial downloads and cloud transfer details when a download stops before the file list arrives.
-- On-demand videos retry once over IPv4 after a temporary connection failure, keeping the current proxy settings.
-- The browser extension window can be resized vertically. Fixed occasional errors in open tabs after reloading the extension.
-- New video tasks no longer inherit the Audio Only option. Fixed the remaining time showing zero seconds before a download finishes.
-
-## 1.0.1 · 2026-12-15（开发版）
-
-- Fixed an issue where some Quark Drive files returned a 412 server error when starting downloads.
+- IDM waits for active tasks to finish before updating or reopening to change languages. You can cancel while waiting.
+- If an extension update fails, IDM restores the previous files. Locally signed releases show how to upgrade while keeping saved subtitle keys available.
+- When you quit during a download, transcription, translation or export, you can keep tasks running in the background. The warning also works before the main window opens.
+- The menu bar shows download stages and subtitle progress. Click a task to find it in the list. Turn on notifications to get an alert when translation finishes.
+- Fixed early subtitles and brief flashes of the first word after a pause. Chinese subtitles wrap at phrase boundaries when possible. Translating again or exporting for editing keeps the original text intact.
+- Export the original English track separately from bilingual subtitles. When exporting a video with subtitles, IDM can install missing video tools and resume the export.
+- The full extension supports signed-in Vimeo downloads and quality selection. Use the hover button or Scan Page for Vimeo and YouTube videos embedded on other sites.
+- New YouTube tasks fetch the video title and check again for captions when none are listed. Fixed incorrect links for home page previews.
+- IDM numbers videos in X and Instagram posts and groups them in one folder. The X hover button tracks the visible video so you can download it individually.
+- Improved title and quality detection on Xinpianchang and added Douban trailer downloads. The full extension can send installers and archives from GitHub release pages directly to IDM.
+- Choose quality, subtitles and a destination again when retrying a video. New tasks no longer inherit Audio Only. Open the original video page from a failed task when sign-in is required.
+- On-demand videos retry once after a connection drops, keeping your proxy settings. Baidu Netdisk better preserves partial downloads and transfer records. Fixed an issue starting some Quark Drive downloads.
+- Double-clicking an archive or script selects it in Finder to prevent accidental extraction or execution.
 
 ## 1.0.0 · 2026-12-15
 
