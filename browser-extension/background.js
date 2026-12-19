@@ -543,6 +543,13 @@ async function downloadVideoInTab(tab, requireVideo = false, customPage = false)
   if (/^https?:\/\/movie\.douban\.com\/trailer\/\d+\/?(?:[?#]|$)/i.test(tab.url)) {
     return requireVideo ? null : sendToApp(tab.url, tab.url, undefined, tab.id);
   }
+  // 作品页交给应用解析，以便选择画质。整帖链接需保留多段视频，不能退回单条预览流。
+  if (/^https?:\/\/(?:[\w-]+\.)*vimeo\.com\/(?:video\/)?\d+(?:[/?#]|$)/i.test(tab.url) ||
+      /^https?:\/\/(?:[\w-]+\.)*xinpianchang\.com\/a\d+(?:[/?#]|$)/i.test(tab.url) ||
+      /^https?:\/\/(?:[\w-]+\.)*instagram\.com\/(?:p|reel|tv)\/[\w-]+(?:[/?#]|$)/i.test(tab.url) ||
+      /^https?:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:\w+\/status|i\/web\/status)\/\d+(?:[/?#]|$)/i.test(tab.url)) {
+    return requireVideo ? null : sendToApp(tab.url, tab.url, undefined, tab.id);
+  }
   // Facebook posts are handled by their exact permalink; raw feed fetches can
   // be audio-only, init chunks, or ranges from a completely different video.
   if (typeof facebookVideoSelection === "function" && facebookVideoSelection(tab.url).facebook) {
@@ -1003,7 +1010,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // 在视频画面上右键：抖音、小红书的视频是 blob: 地址，抖音的 <video> 即使有地址也不是最高画质。
   // 这几家和所有 blob 视频都走「取页面里的视频」，不能交页面地址（yt-dlp 下不了抖音；10-29 用户右键视频没下成）
   const url = info.linkUrl || info.srcUrl;
-  const pageSite = /(^|\.)(douyin|xiaohongshu|xinpianchang)\.com$/.test(new URL(info.pageUrl || tab.url).hostname);
+  const pageSite = /(^|\.)(douyin|xiaohongshu|xinpianchang|vimeo)\.com$/.test(new URL(info.pageUrl || tab.url).hostname);
   if (!url || url.startsWith("blob:") || (info.mediaType === "video" && pageSite)) {
     await downloadVideoInTab(tab);
     return;
@@ -1413,7 +1420,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   // 抖音、小红书页面上任何地方右键都有，不用找视频元素
   chrome.contextMenus.create({
     id: "shandian-page", title: T("用 IDM 下载这个视频"), contexts: ["page", "frame", "image"],
-    documentUrlPatterns: ["*://*.douyin.com/*", "*://*.xiaohongshu.com/*", "*://*.xinpianchang.com/*"],
+    documentUrlPatterns: ["*://*.douyin.com/*", "*://*.xiaohongshu.com/*", "*://*.xinpianchang.com/*", "*://*.vimeo.com/*"],
   });
   ping();
   if (details?.reason === "install") {
