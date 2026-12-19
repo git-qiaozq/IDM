@@ -1664,7 +1664,9 @@ private struct ItemMenu: View {
         } else if item.fileGone {
             Button("从列表移除") { store.remove(item, moveFiles: false) }
         } else {
-            if !item.isActive { Button("打开") { store.open(item) } }
+            if !item.isActive, CompletedFileAction.mode(for: item.file ?? item.location) == .openDefault {
+                Button("打开") { store.open(item) }
+            }
             Button("在访达中显示") { store.reveal(item) }
             if !item.isActive, let folder = item.location, Self.isDirectory(folder) {
                 Button("查看文件列表…") { store.folderDrawerTarget = item }
@@ -2065,7 +2067,7 @@ private struct DoneRow: View {
                     if !store.isSelected(item.id) { store.clearSelection() }
                 }
         }
-        .help(item.fileGone ? L("文件已不在原位置，可右键从列表移除") : L("双击打开（支持 ⌘ / Shift 多选）"))
+        .help(CompletedFileAction.rowTooltip(for: item))
     }
 
     private var prevSelected: Bool {
@@ -2137,7 +2139,7 @@ private struct DoneCard: View {
                     if !store.isSelected(item.id) { store.clearSelection() }
                 }
         }
-        .help(item.fileGone ? L("文件已不在原位置，可右键从列表移除") : L("双击打开（支持 ⌘ / Shift 多选）"))
+        .help(CompletedFileAction.rowTooltip(for: item))
     }
 }
 
@@ -2201,7 +2203,7 @@ private struct FolderDrawerSheet: View {
                     }
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { NSWorkspace.shared.open(file) }
+                    .onTapGesture(count: 2) { CompletedFileAction.perform(file) }
                     .simultaneousGesture(TapGesture().onEnded {
                         let flags = NSEvent.modifierFlags
                         if flags.contains(.shift), let anchor = lastSelected,

@@ -168,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     targetStore?.openCompletedFromNotification(itemID: itemID, path: path)
                     return
                 }
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                CompletedFileAction.perform(URL(fileURLWithPath: path))
             case "reveal":
                 guard let path, FileManager.default.fileExists(atPath: path) else {
                     targetStore?.openCompletedFromNotification(itemID: itemID, path: path)

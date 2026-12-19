@@ -3625,7 +3625,7 @@ final class DownloadStore: ObservableObject {
 
     func open(_ item: Item) {
         guard let f = item.file, FileManager.default.fileExists(atPath: f.path) else { reveal(item); return }
-        NSWorkspace.shared.open(f)
+        CompletedFileAction.perform(f)
     }
 
     // MARK: 剪贴板
@@ -3668,13 +3668,15 @@ final class DownloadStore: ObservableObject {
     // MARK: 完成通知
 
     nonisolated static let doneCategory = "done"
+    nonisolated static let revealCategory = "reveal-only"
 
     /// 通知上带「打开」「在访达中显示」两个按钮（AppDelegate 里处理点击）
     static func registerNotificationActions() {
         let open = UNNotificationAction(identifier: "open", title: L("打开"), options: [])
         let reveal = UNNotificationAction(identifier: "reveal", title: L("在访达中显示"), options: [])
         UNUserNotificationCenter.current().setNotificationCategories(
-            [UNNotificationCategory(identifier: doneCategory, actions: [open, reveal], intentIdentifiers: [])])
+            [UNNotificationCategory(identifier: doneCategory, actions: [open, reveal], intentIdentifiers: []),
+             UNNotificationCategory(identifier: revealCategory, actions: [reveal], intentIdentifiers: [])])
     }
 
     private func didFinish(_ item: Item) {
@@ -3692,7 +3694,7 @@ final class DownloadStore: ObservableObject {
             c.title = L("下载完成")
             c.body = item.title
             c.sound = nil   // 提示音由 App 自己放（不受通知权限影响），这里再响就重了
-            c.categoryIdentifier = Self.doneCategory
+            c.categoryIdentifier = CompletedFileAction.mode(for: item.file) == .revealInFinder ? Self.revealCategory : Self.doneCategory
             var info: [AnyHashable: Any] = ["itemID": item.id]
             if let f = item.file { info["path"] = f.path }
             c.userInfo = info
