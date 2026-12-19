@@ -986,10 +986,44 @@ final class VideoSiteRunner: @unchecked Sendable {
                                  retry: retry, update: update)
     }
 
+    /// 对下载器只认本次全新建出的专属目录，以及实际要求的那一条语言轨。
+    /// 已有目录中的外挂字幕可能是用户手工放入的，不能单凭文件名把它收起来。
+    struct SubtitleDownloadScope {
+        private let root: URL
+        private let existing: Set<String>
+        private let requested: Set<String>
+
+        init?(root: URL, arguments: [String]) {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return nil }
+            self.root = root.standardizedFileURL
+            existing = Set(names.map { $0.lowercased() })
+            if let index = arguments.lastIndex(of: "--sub-langs"), index + 1 < arguments.count {
+                requested = Set(arguments[index + 1].lowercased().split(separator: ",").map(String.init))
+            } else { requested = [] }
+        }
+
+        func isNewFolder(for video: URL) -> Bool {
+            let folder = video.deletingLastPathComponent()
+            guard folder.deletingLastPathComponent().standardizedFileURL == root,
+                  !existing.contains(folder.lastPathComponent.lowercased()),
+                  folder.lastPathComponent == video.deletingPathExtension().lastPathComponent,
+                  let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+            return values.isDirectory == true && values.isSymbolicLink == false
+        }
+
+        func original(video: URL, subtitle: URL?) -> SubtitlePolisher.GeneratedEnglish? {
+            guard let subtitle, isNewFolder(for: video) else { return nil }
+            let tag = subtitle.deletingPathExtension().lastPathComponent
+                .dropFirst(video.deletingPathExtension().lastPathComponent.count + 1).lowercased()
+            guard requested.contains(tag) else { return nil }
+            return .init(video: video, created: subtitle)
+        }
+    }
+
     private func downloadMedia(_ bin: String, _ args: [String], id: UUID, rootDir: URL, state: JobState, subtitleConfig: SubtitlePolishConfig,
                                wantsYouTubeSubtitles: Bool, hasTrack: Bool, retry: RetryPolicy,
                                update: @escaping @Sendable (VideoJob) -> Void) throws -> Bool {
-        let progress = [
+        var progress = [
             "--progress", "--concurrent-fragments", String(JobState.concurrentFragments),
             "--print", "before_dl:SDITEM %(playlist_index)s %(playlist_count)s",
             "--print", "before_dl:SDTITLE %(title)s",
@@ -1005,6 +1039,9 @@ final class VideoSiteRunner: @unchecked Sendable {
             "--print", "after_move:SDFILE %(filepath)s",
             "--progress-template", "download:SDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.fragment_index)s %(progress.fragment_count)s %(progress.status)s %(progress.total_bytes_estimate)s",
         ]
+        let translates = state.requestsTranslation
+        let scope = translates ? SubtitleDownloadScope(root: rootDir, arguments: args) : nil
+        if translates { progress.append("--no-overwrites") }
         let result = try run(bin, progress + args, id: id, state: state, output: { line in
             if let job = state.apply(line) { update(job) }
         })
@@ -1034,8 +1071,10 @@ final class VideoSiteRunner: @unchecked Sendable {
                 finished.downloaded = Int64(size)
             }
         }
+        let freshFolder = finished.filePath.map { scope?.isNewFolder(for: URL(fileURLWithPath: $0)) == true } ?? false
+        let canRename = !translates || freshFolder
         // Only rename the newly verified output; retain the identity used to prevent cross-post reuse.
-        if finished.state == .done, finished.site == "Facebook", let path = finished.filePath {
+        if canRename, finished.state == .done, finished.site == "Facebook", let path = finished.filePath {
             if VideoSmartNamer.facebookTitleNeedsLookup(finished.title, url: finished.url),
                let title = facebookPublicTitle(bin: bin, url: finished.url) {
                 finished.title = title
@@ -1052,7 +1091,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             }
         }
         guard lock.withLock({ transfers[id]?.cancelled == false }) else { throw CancellationError() }
-        if finished.state == .done, finished.site != "Facebook", let path = finished.filePath,
+        if canRename, finished.state == .done, finished.site != "Facebook", let path = finished.filePath,
            let smartStem = VideoSmartNamer.smartFileStem(rawTitle: finished.title, url: finished.url, config: subtitleConfig) {
             guard lock.withLock({ transfers[id]?.cancelled == false }) else { throw CancellationError() }
             let renamed = VideoSmartNamer.renameIfNeeded(video: URL(fileURLWithPath: path), newStem: smartStem, rootDir: rootDir)
@@ -1067,13 +1106,22 @@ final class VideoSiteRunner: @unchecked Sendable {
             return true
         }
         let video = URL(fileURLWithPath: path)
+        if translates && SubtitlePolisher.sharesSubtitleName(video) {
+            finished.subtitleNotice = SubtitlePolisher.nameConflictMessage
+            finished.subtitleResultStatus = .warning
+            update(finished)
+            return true
+        }
         var subtitle = SubtitlePolisher.findSubtitle(for: video)
+        var generatedEnglish = freshFolder ? scope?.original(video: video, subtitle: subtitle) : nil
         let checkMovieSubtitles = finished.options?.subtitles == true
             && MovieSubtitleLookup.Release(video.lastPathComponent) != nil
         let requestedSubtitleMode = finished.options?.subtitleMode ?? .original
         if (checkMovieSubtitles || explicit) && subtitle == nil, finished.options?.audioOnly != true {
             subtitle = SubtitlePolisher.extractEmbeddedSubtitle(for: video, preferForeign: requestedSubtitleMode == .translate,
+                                                               requireNewFile: true,
                                                                isCancelled: { self.lock.withLock { self.transfers[id]?.cancelled != false } })
+            if let subtitle { generatedEnglish = .init(video: video, created: subtitle) }
         }
         if explicit, requestedSubtitleMode == .translate {
             if let bilingual = SubtitlePolisher.editingSRTSource(for: video),
@@ -1133,7 +1181,9 @@ final class VideoSiteRunner: @unchecked Sendable {
                 }
             }
             switch outcome {
-            case .generated(let file): subtitle = file
+            case .generated(let file):
+                subtitle = file
+                generatedEnglish = .init(video: video, created: file)
             case .noSpeech:
                 finished.subtitleNotice = L("媒体已下载，未检测到可转写的对白。")
                 finished.subtitleResultStatus = .skipped
@@ -1186,23 +1236,20 @@ final class VideoSiteRunner: @unchecked Sendable {
             translating.subtitleNotice = L("提取术语中…")
             update(translating)
 
-            let downloadedSubtitle = subtitle
+            let createdSource = generatedEnglish
             let baseTranslating = translating
             let finalJob = finished
             processSubtitles(id: id) {
                 let summary = await SubtitlePolisher.process(
                     videoURL: video, config: config, mode: mode, chineseEnglish: transcribe && !explicit,
                     translateChineseSource: explicit && requestedSubtitleMode == .translate,
-                    reuseOnlineChineseWithOriginal: checkMovieSubtitles, progress: { completed, total in
+                    generatedEnglish: createdSource, reuseOnlineChineseWithOriginal: checkMovieSubtitles, progress: { completed, total in
                     var job = baseTranslating
                     job.progress = max(0.05, min(0.99, Double(completed) / Double(max(1, total))))
                     job.subtitleNotice = "\(completed * 100 / max(1, total))%"
                     update(job)
                 })
                 guard !Task.isCancelled else { return }
-                if let source = downloadedSubtitle, let output = summary?.outputURL {
-                    SubtitlePolisher.organizeDownloadedOriginal(video: video, source: source, output: output)
-                }
                 var done = finalJob
                 done.state = .done
                 done.stage = nil
@@ -1606,6 +1653,7 @@ final class JobState: @unchecked Sendable {
     private let lock = NSLock()
 
     var currentFilePath: String? { lock.withLock { job.filePath } }
+    var requestsTranslation: Bool { lock.withLock { job.options?.subtitleMode == .translate } }
     var allCompletedFilePaths: [String] { lock.withLock { completedFilePaths } }
     var plannedDestination: String? { lock.withLock { plannedFilePath } }
     var xPostDescription: String? { lock.withLock { postDescription } }

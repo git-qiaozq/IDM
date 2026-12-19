@@ -92,7 +92,9 @@ struct SubtitleExportComponentTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SHANDIAN_REAL_SUBTITLE_EXPORT_QA"] == "1"))
     func simulatedInstallResumesRealFFmpegExportExactlyOnce() async throws {
-        let ffmpeg = try #require(Thumbnails.ffmpeg)
+        // 组件冷启动校验只在后台执行，不能依赖其他测试碰巧已预热缓存。
+        let verified = await Task.detached { VerifiedFFmpeg.cache.current(in: MediaRuntime.binDir, refresh: true) }.value
+        let ffmpeg = try #require(verified?.ffmpeg)
         let sample = try fixture()
         defer { try? FileManager.default.removeItem(at: sample.dir) }
         _ = try run(ffmpeg, ["-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=1:r=24",
@@ -124,7 +126,7 @@ struct SubtitleExportComponentTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SHANDIAN_FRESH_COMPONENT_QA"] != nil))
     func downloadsVerifiedComponentsAndResumesActualExport() async throws {
         let shadow = try #require(ProcessInfo.processInfo.environment["SHANDIAN_FRESH_COMPONENT_QA"])
-        let expected = URL(fileURLWithPath: shadow).appendingPathComponent("Library/Application Support/ShandianDownload").resolvingSymlinksInPath().path
+        let expected = URL(fileURLWithPath: shadow).appendingPathComponent("Library/Application Support/IDM").resolvingSymlinksInPath().path
         try #require(EngineConfig.supportDir.resolvingSymlinksInPath().path == expected)
         try #require(!FileManager.default.fileExists(atPath: MediaRuntime.binDir.path))
         try #require(Thumbnails.ffmpeg == nil)

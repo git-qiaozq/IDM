@@ -16,7 +16,7 @@ test('扩展重载前后，可信点击及键盘事件均不向页面抛错', as
       return mode === 'reject' ? Promise.reject(Error('disconnected')) : Promise.resolve();
     }};
     let now = 1000;
-    vm.runInNewContext(source, { chrome: {runtime}, HTMLAnchorElement, Date: {now: () => now},
+    vm.runInNewContext(source, { chrome: {runtime}, location: new URL("https://example.org/"), HTMLAnchorElement, Date: {now: () => now},
       document: {addEventListener(name, fn) { events[name] = fn; }} });
     events.click({isTrusted:true, type:'click', button:0, composedPath: () => [new HTMLAnchorElement()]});
     now += 500;
