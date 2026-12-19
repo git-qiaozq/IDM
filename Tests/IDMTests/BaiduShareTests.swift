@@ -284,6 +284,7 @@ final class BaiduShareTests: XCTestCase {
         #!/bin/sh
         root="$(dirname "$0")"
         if [ "$1" = transfer ] && [ "$2" = list ]; then
+            sleep 0.25
             printf '%s' '{"has_more":false,"items":[{"name":"clip.mp4","size":9,"is_dir":false}]}'
         elif [ "$1" = ls ]; then
             [ "$2" = "$(cat "$root/transfer-path")" ] || exit 1
@@ -291,7 +292,7 @@ final class BaiduShareTests: XCTestCase {
             printf '[{"path":"/apps/bdpan/%s/clip.mp4","size":9,"md5":"189abf57dpf457acaced2382abc3c7a9","isdir":false}]' "$2"
         elif [ "$1" = download ] && [ "$2" = "https://pan.baidu.com/s/test?pwd=aB12" ]; then
             printf '%s' "$5" > "$root/transfer-path"
-            while [ ! -f "$root/release-first-download" ]; do sleep 0.05; done
+            printf 'part' > "${3}clip.mp4"
             printf '%s' '{"code":1,"error":"interrupted"}'
         elif [ "$1" = download ]; then
             [ "$2" = "$(cat "$root/transfer-path")/clip.mp4" ] || exit 1
@@ -311,12 +312,7 @@ final class BaiduShareTests: XCTestCase {
         defer { store.shutdown() }
 
         store.start(share: share, directory: root, executable: helper, cleanCloudCopy: true)
-        // 先收到文件清单，才能在重试时从转存目录恢复并校验新文件。
-        for _ in 0..<120 where store.items.first?.total != 9 && store.items.first?.status == .running {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        XCTAssertEqual(store.items.first?.total, 9)
-        try Data().write(to: root.appendingPathComponent("release-first-download"))
+        // 模拟下载先失败，文件清单稍后才到达。
         for _ in 0..<120 where store.items.first?.status == .running {
             try await Task.sleep(for: .milliseconds(25))
         }
@@ -325,6 +321,9 @@ final class BaiduShareTests: XCTestCase {
         }
 
         let taskID = try XCTUnwrap(UUID(uuidString: try XCTUnwrap(store.items.first?.id)))
+        let transferPathFile = root.appendingPathComponent("transfer-path")
+        let originalTransfer = try String(contentsOf: transferPathFile, encoding: .utf8)
+        XCTAssertEqual(store.items.first?.downloaded, 4)
         store.retry(taskID, executable: helper)
         for _ in 0..<120 where store.items.first?.status == .running || store.items.first?.cleanupNotice == L("正在清理网盘转存") {
             try await Task.sleep(for: .milliseconds(25))
@@ -334,6 +333,7 @@ final class BaiduShareTests: XCTestCase {
         XCTAssertEqual(completed.status, .done)
         XCTAssertEqual(completed.file, root.appendingPathComponent("clip.mp4"))
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("clip.mp4"), encoding: .utf8), "video1234")
+        XCTAssertEqual(try String(contentsOf: transferPathFile, encoding: .utf8), originalTransfer)
     }
 
     @MainActor
