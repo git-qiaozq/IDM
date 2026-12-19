@@ -11,6 +11,18 @@ extension Item {
     }
 }
 
+extension Item.LocalProcessing {
+    var menuStatus: String {
+        let stage = switch kind {
+        case .transcribing: L("转写")
+        case .translating: L("翻译")
+        case .exporting: L("导出")
+        }
+        guard progress.isFinite, progress > 0 else { return stage }
+        return "\(stage) \(Int(min(0.99, max(0.01, progress)) * 100))%"
+    }
+}
+
 @MainActor
 enum MenuBarSpeed {
     private static let iconHeight: CGFloat = 18
@@ -48,32 +60,26 @@ enum MenuBarSpeed {
         return "\(Int(gb.rounded())) GB/s"
     }
 
-    static func labelText(for items: [Item], totalSpeed: Int64) -> String? {
-        guard items.contains(where: \.isManagedDownload) else { return nil }
-        return format(max(0, totalSpeed))
+    static func labelText(for items: [Item], totalSpeed: Int64, standalone: Item.LocalProcessing? = nil) -> String? {
+        if items.contains(where: \.isManagedDownload) { return format(max(0, totalSpeed)) }
+        return (items.lazy.compactMap(\.localProcessing).first ?? standalone)?.menuStatus
     }
 
     static func statusImage(speedText: String?) -> NSImage {
         let icon = BrandGlyph.image(height: iconHeight)
         guard let speedText else { return icon }
         let iconWidth = ceil(icon.size.width)
-        let totalWidth = iconWidth + spacing + textSlotWidth
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+        let textSize = (speedText as NSString).size(withAttributes: attrs)
+        let slotWidth = max(textSlotWidth, ceil(textSize.width) + 1)
+        let totalWidth = iconWidth + spacing + slotWidth
         let image = NSImage(size: NSSize(width: totalWidth, height: canvasHeight), flipped: false) { _ in
             icon.draw(in: NSRect(x: 0, y: (canvasHeight - icon.size.height) / 2,
                                  width: icon.size.width, height: icon.size.height))
-            let style = NSMutableParagraphStyle()
-            style.alignment = .right
-            style.lineBreakMode = .byClipping
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.black,
-                .paragraphStyle: style,
-            ]
-            let textSize = (speedText as NSString).size(withAttributes: attrs)
             let textRect = NSRect(
                 x: iconWidth + spacing,
                 y: floor((canvasHeight - textSize.height) / 2),
-                width: textSlotWidth,
+                width: slotWidth,
                 height: ceil(textSize.height)
             )
             (speedText as NSString).draw(in: textRect, withAttributes: attrs)
@@ -92,7 +98,8 @@ enum MenuBarMenu {
         for item in items {
             switch item.status {
             case .paused, .failed: idle.append(item)
-            case .done: continue
+            case .done:
+                if item.localProcessing != nil { live.append(item) }
             default: live.append(item)
             }
         }
@@ -100,6 +107,9 @@ enum MenuBarMenu {
     }
 
     static func title(for item: Item) -> String {
+        if let processing = item.localProcessing {
+            return taskRow(title: item.title, tag: processing.menuStatus)
+        }
         if case .failed = item.status { return taskRow(title: item.title, tag: L("失败")) }
         if item.status == .paused { return taskRow(title: item.title, tag: L("已暂停")) }
         return taskRow(title: item.title, progress: item.progress)

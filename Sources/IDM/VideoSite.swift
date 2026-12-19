@@ -1112,6 +1112,11 @@ final class VideoSiteRunner: @unchecked Sendable {
                 finished.downloaded = grouped.size
                 finished.mediaItemIndex = nil
             }
+            if finished.options?.explicitSingleSubtitleRequest == true || finished.options?.needsBilingualASR == true {
+                finished.subtitleNotice = L("这条帖子含多个视频，已跳过自动生成字幕。请选中单个视频后再处理字幕。")
+                finished.subtitleResultStatus = .skipped
+                finished.subtitleDidTranslate = false
+            }
             update(finished)
             return true
         }

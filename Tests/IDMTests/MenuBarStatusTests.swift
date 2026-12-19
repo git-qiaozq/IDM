@@ -58,4 +58,36 @@ struct MenuBarStatusTests {
         #expect(MenuBarMenu.title(for: failed).hasSuffix(L("失败")))
         #expect(MenuBarMenu.taskRow(title: "Task", progress: .nan) == "Task")
     }
+
+    @MainActor @Test func processingRowsUseTheirOwnProgressAndYieldToTransfers() {
+        var item = makeItem(.done)
+        let transcription = Item.LocalProcessing(label: "speech", detail: nil, progress: 0.42, kind: .transcribing)
+        item.localProcessing = transcription
+        #expect(MenuBarMenu.tasks([item]).map(\.id) == [item.id])
+        #expect(MenuBarMenu.title(for: item) == "sample  " + L("转写") + " 42%")
+        #expect(MenuBarSpeed.labelText(for: [item], totalSpeed: 0) == L("转写") + " 42%")
+        #expect(MenuBarSpeed.labelText(for: [], totalSpeed: 0, standalone: transcription) == L("转写") + " 42%")
+        item.localProcessing = .init(label: "translations", detail: nil, progress: 1)
+        #expect(MenuBarSpeed.labelText(for: [item], totalSpeed: 0) == L("翻译") + " 99%")
+        #expect(MenuBarSpeed.labelText(for: [item, makeItem(.running)], totalSpeed: 8_000) == "8 KB/s")
+        item.localProcessing = .init(label: "video", detail: nil, progress: 0.25, kind: .exporting)
+        #expect(MenuBarSpeed.labelText(for: [item], totalSpeed: 0) == L("导出") + " 25%")
+    }
+
+    @Test func onlyNewSuccessfulTranslationsOutsideBatchesNotify() {
+        let before = VideoJob(url: "https://example.com/video", title: "demo", site: "video",
+                              filePath: "/tmp/demo.mp4", state: .done, subtitleProcessing: true)
+        var after = before
+        after.subtitleProcessing = nil
+        after.subtitleResultStatus = .success
+        after.subtitleDidTranslate = true
+        #expect(DownloadStore.translatedVideoForNotification(after, after: before, inBatch: false)?.path == after.filePath)
+        #expect(DownloadStore.translatedVideoForNotification(after, after: before, inBatch: true) == nil)
+        #expect(DownloadStore.translatedVideoForNotification(after, after: after, inBatch: false) == nil)
+        after.subtitleResultStatus = .warning
+        #expect(DownloadStore.translatedVideoForNotification(after, after: before, inBatch: false) == nil)
+        after.subtitleResultStatus = .success
+        after.subtitleDidTranslate = false
+        #expect(DownloadStore.translatedVideoForNotification(after, after: before, inBatch: false) == nil)
+    }
 }

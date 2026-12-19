@@ -57,7 +57,9 @@ struct Item: Identifiable, Equatable {
         let label: String
         let detail: String?
         let progress: Double
-        var isTranscribing = false
+        enum Kind { case transcribing, translating, exporting }
+        var kind: Kind = .translating
+        var isTranscribing: Bool { kind == .transcribing }
     }
     var localProcessing: LocalProcessing? = nil
 
@@ -463,7 +465,7 @@ final class DownloadStore: ObservableObject {
                 self.localProcessingByPath[pathKey] = Item.LocalProcessing(
                     label: L("正在转写语音"),
                     detail: L("本地识别语音中…"),
-                    progress: max(0.05, min(0.99, 0.05 + pct * 0.94)), isTranscribing: true
+                    progress: max(0.05, min(0.99, 0.05 + pct * 0.94)), kind: .transcribing
                 )
                 self.rebuild()
             }
@@ -500,7 +502,7 @@ final class DownloadStore: ObservableObject {
                 if let extracted { generatedEnglish = .init(video: videoURL, created: extracted) }
                 if extracted == nil, config.isConfiguredForAI || !mode.isAI {
                     if let tools = SubtitleTranscriber.configuredTools {
-                        self?.localProcessingByPath[pathKey] = Item.LocalProcessing(label: L("正在转写语音"), detail: L("正在提取音轨…"), progress: 0.05, isTranscribing: true)
+                        self?.localProcessingByPath[pathKey] = Item.LocalProcessing(label: L("正在转写语音"), detail: L("正在提取音轨…"), progress: 0.05, kind: .transcribing)
                         self?.rebuild()
                         let recognition = Task.detached(priority: .userInitiated) { () -> SubtitleTranscriber.Outcome? in
                             try? SubtitleTranscriber.transcribe(videoURL, tools: tools) { bin, args in
@@ -579,12 +581,16 @@ final class DownloadStore: ObservableObject {
                 job.progress = 1.0
                 job.subtitleNotice = result.message
                 job.subtitleResultStatus = result.status
+                job.subtitleDidTranslate = result.translated
                 if let output = result.outputURL { job.subtitleOutputPath = output.path }
                 self.updateVideo(job, announcesSubtitleResult: false)
             } else {
                 self.rebuild()
             }
             self.showSubtitleResult(result.message, status: result.status)
+            if result.status == .success && result.translated {
+                self.notifyProcessingDone(title: L("字幕翻译完成"), file: videoURL)
+            }
             onCompletion?(result)
         }
     }
@@ -598,7 +604,18 @@ final class DownloadStore: ObservableObject {
     }
 
     private var burningSubtitlePaths = Set<String>()
-    private var localProcessingByPath: [String: Item.LocalProcessing] = [:]
+    @Published private var localProcessingByPath: [String: Item.LocalProcessing] = [:]
+
+    /// 文件夹内单独选择的文件或本机助手提交的文件可能没有对应的列表行。
+    var unlistedProcessing: [String: Item.LocalProcessing] {
+        guard !localProcessingByPath.isEmpty else { return [:] }
+        var rest = localProcessingByPath
+        for item in items {
+            if let path = item.file?.path { rest[path] = nil }
+        }
+        return rest
+    }
+
     private var manualSubtitleTasks: [String: Task<Void, Never>] = [:]
 
     struct SubtitleExportRuntime {
@@ -625,7 +642,7 @@ final class DownloadStore: ObservableObject {
         let preparing = L("正在补齐视频处理组件…")
         let exporting = L("正在导出带字幕视频")
         let firstLabel = needsFFmpeg ? preparing : exporting
-        localProcessingByPath[key] = Item.LocalProcessing(label: firstLabel, detail: nil, progress: needsFFmpeg ? 0 : 0.05)
+        localProcessingByPath[key] = Item.LocalProcessing(label: firstLabel, detail: nil, progress: needsFFmpeg ? 0 : 0.05, kind: .exporting)
         rebuild()
         noticeAction = nil
         showNotice(firstLabel, kind: .progress)
@@ -633,7 +650,7 @@ final class DownloadStore: ObservableObject {
         let onProgress: @Sendable (Double) -> Void = { [weak self] pct in
             Task { @MainActor in
                 guard let self, self.burningSubtitlePaths.contains(key) else { return }
-                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: pct)
+                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: pct, kind: .exporting)
                 self.rebuild()
             }
         }
@@ -663,7 +680,7 @@ final class DownloadStore: ObservableObject {
                     self.showNotice(L("找不到原视频或同目录的字幕文件，无法导出。"), kind: .warning)
                     return
                 }
-                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: 0.05)
+                self.localProcessingByPath[key] = Item.LocalProcessing(label: exporting, detail: nil, progress: 0.05, kind: .exporting)
                 self.rebuild()
                 self.noticeAction = nil
                 self.showNotice(exporting, kind: .progress)
@@ -679,7 +696,7 @@ final class DownloadStore: ObservableObject {
                     NSWorkspace.shared.activateFileViewerSelecting([output])
                 })
                 self.showNotice(msg, kind: .success)
-                self.notifyExportDone(file: output)
+                self.notifyProcessingDone(title: L("带字幕视频已导出"), file: output)
             } else {
                 self.noticeAction = nil
                 self.showNotice(L("导出带字幕视频失败，请确认视频同目录存在字幕文件"), kind: .warning)
@@ -3702,18 +3719,20 @@ final class DownloadStore: ObservableObject {
         }
     }
 
-    private func notifyExportDone(file: URL) {
+    private func notifyProcessingDone(title: String, file: URL, itemID: String? = nil) {
         guard Prefs.notify, Bundle.main.bundleURL.pathExtension == "app" else { return }
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized else { return }
             let c = UNMutableNotificationContent()
-            c.title = L("带字幕视频已导出")
+            c.title = title
             c.body = file.lastPathComponent
             c.sound = nil
             c.categoryIdentifier = Self.doneCategory
-            c.userInfo = ["path": file.path]
-            center.add(UNNotificationRequest(identifier: "export-" + UUID().uuidString, content: c, trigger: nil))
+            var info = ["path": file.path]
+            if let itemID { info["itemID"] = itemID }
+            c.userInfo = info
+            center.add(UNNotificationRequest(identifier: "processing-" + UUID().uuidString, content: c, trigger: nil))
         }
     }
 
@@ -3945,6 +3964,14 @@ final class DownloadStore: ObservableObject {
         rebuild()
     }
 
+    nonisolated static func translatedVideoForNotification(_ job: VideoJob, after previous: VideoJob, inBatch: Bool) -> URL? {
+        guard !inBatch, job.state == .done, job.subtitleProcessing != true,
+              job.subtitleResultStatus == .success, job.subtitleDidTranslate == true,
+              previous.subtitleResultStatus != .success || previous.subtitleDidTranslate != true,
+              let path = job.filePath, !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
     private func updateVideo(_ job: VideoJob, announcesSubtitleResult: Bool = true) {
         guard let i = videoJobs.firstIndex(where: { $0.id == job.id }) else { return }
         let previous = videoJobs[i]
@@ -3952,12 +3979,16 @@ final class DownloadStore: ObservableObject {
         if job.state == .running && previous.state != .running { return }
         if job.subtitleProcessing == true, previous.subtitleResultStatus != nil { return }
         let subtitleProgress = job.subtitleProcessing == true && previous.subtitleProcessing == true
+        let inBatch = batchChime.contains(job.id.uuidString)
         videoJobs[i] = Diagnostics.Context.recording(job, after: previous)
         if job.state != .running && !subtitleProgress { saveVideos() }
         rebuild()
         if Self.completedFacebookTransfer(previous: previous, current: job),
            FileManager.default.fileExists(atPath: job.filePath ?? "") {
             showNotice(L("Facebook 视频已完成 · 100%"), kind: .success, transferComplete: true)
+        }
+        if announcesSubtitleResult, let file = Self.translatedVideoForNotification(job, after: previous, inBatch: inBatch) {
+            notifyProcessingDone(title: L("字幕翻译完成"), file: file, itemID: job.id.uuidString)
         }
         guard announcesSubtitleResult, !subtitleProgress, let summary = job.subtitleNotice,
               summary != previous.subtitleNotice || job.subtitleResultStatus != previous.subtitleResultStatus else { return }
@@ -4234,7 +4265,7 @@ final class DownloadStore: ObservableObject {
         if j.state == .failed { it.failureContext = j.failureContext }
         if j.state == .done, j.subtitleProcessing == true {
             let label = j.stage == .transcribing ? L("正在转写语音") : L("正在翻译字幕")
-            it.localProcessing = Item.LocalProcessing(label: label, detail: j.subtitleNotice, progress: max(0.05, min(0.99, j.progress ?? 0.05)), isTranscribing: j.stage == .transcribing)
+            it.localProcessing = Item.LocalProcessing(label: label, detail: j.subtitleNotice, progress: max(0.05, min(0.99, j.progress ?? 0.05)), kind: j.stage == .transcribing ? .transcribing : .translating)
         }
         return it
     }

@@ -223,7 +223,8 @@ struct MenuBarLabel: View {
     @ObservedObject var store: DownloadStore
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        let text = MenuBarSpeed.labelText(for: store.items, totalSpeed: store.totalSpeed)
+        let text = MenuBarSpeed.labelText(for: store.items, totalSpeed: store.totalSpeed,
+                                          standalone: store.unlistedProcessing.values.first)
         Image(nsImage: MenuBarSpeed.statusImage(speedText: text))
             .accessibilityLabel(text.map { "IDM \($0)" } ?? "IDM")
             .onAppear { store.openMainWindow = { openWindow(id: "main") } }
@@ -234,7 +235,16 @@ struct MenuBarContent: View {
     @ObservedObject var store: DownloadStore
     var body: some View {
         let tasks = MenuBarMenu.tasks(store.items)
-        if tasks.isEmpty { Text(L("没有进行中的任务")) }
+        let standalone = store.unlistedProcessing
+        if tasks.isEmpty && standalone.isEmpty { Text(L("没有进行中的任务")) }
+        ForEach(standalone.keys.sorted(), id: \.self) { path in
+            if let processing = standalone[path] {
+                let file = URL(fileURLWithPath: path)
+                Button(MenuBarMenu.taskRow(title: file.lastPathComponent, tag: processing.menuStatus)) {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                }
+            }
+        }
         ForEach(tasks.prefix(6)) { item in
             Button(MenuBarMenu.title(for: item)) { store.focus(item.id) }
         }
