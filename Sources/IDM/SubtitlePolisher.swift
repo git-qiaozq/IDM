@@ -349,12 +349,14 @@ final class SubtitleOriginGuard: NSObject, URLSessionTaskDelegate {
 }
 
 enum SubtitlePolisher {
-    struct Cue: Equatable, Sendable {
+    struct Cue: Hashable, Sendable {
         var startMs: Int
         var endMs: Int
         var text: String
         var secondaryText: String? = nil
         var alignment: Int? = nil
+        // 仅用于区分同时出现的字幕，不把定位参数或说话人标签送给翻译服务。
+        var sourceContext: [String] = []
     }
 
     private static let subtitleExts: Set<String> = ["vtt", "srt", "ass"]
@@ -1245,10 +1247,12 @@ enum SubtitlePolisher {
 
     /// 只取所需的语言。没有明确标出第二种语言时保留原对白。
     private static func parseASSTrack(_ content: String, preferChinese: Bool) -> [Cue] {
-        parseASSCues(content).map { cue in
+        parseASS(content, separateLanguages: true, preserveTimestamps: true, keepSourceContext: true).map { cue in
             guard let original = cue.secondaryText else { return cue }
-            return Cue(startMs: cue.startMs, endMs: cue.endMs,
-                       text: preferChinese ? cue.text : original, alignment: cue.alignment)
+            var source = cue
+            source.text = preferChinese ? cue.text : original
+            source.secondaryText = nil
+            return source
         }
     }
 
@@ -1257,7 +1261,8 @@ enum SubtitlePolisher {
         parseASS(content, separateLanguages: false, preserveTimestamps: preserveTimestamps)
     }
 
-    private static func parseASS(_ content: String, separateLanguages: Bool, preserveTimestamps: Bool) -> [Cue] {
+    private static func parseASS(_ content: String, separateLanguages: Bool, preserveTimestamps: Bool,
+                                 keepSourceContext: Bool = false) -> [Cue] {
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var cues: [Cue] = []
         for rawLine in normalized.components(separatedBy: "\n") {
@@ -1270,6 +1275,8 @@ enum SubtitlePolisher {
                   let endMs = parseTimestamp(String(fields[2])),
                   !preserveTimestamps || endMs > startMs else { continue }
             let body = String(fields[9])
+            // 样式可以决定位置，Name、边距和定位覆盖也能区分两条并行对白。
+            let context = keepSourceContext ? fields[3...7].map(String.init) + sourceMarkers(in: body) : []
             let alignment = separateLanguages ? body.range(of: assAlignment, options: .regularExpression)
                 .flatMap { body[$0].last?.wholeNumberValue } : nil
             func plain(_ part: String, joinTokens: Bool = false) -> String {
@@ -1284,13 +1291,13 @@ enum SubtitlePolisher {
                 let primary = unwrappedASSLine(plain(parts[0], joinTokens: true))
                 let secondary = unwrappedASSLine(plain(parts[1], joinTokens: true))
                 if !primary.isEmpty, !secondary.isEmpty {
-                    cues.append(Cue(startMs: startMs, endMs: end, text: primary, secondaryText: secondary, alignment: alignment))
+                    cues.append(Cue(startMs: startMs, endMs: end, text: primary, secondaryText: secondary, alignment: alignment, sourceContext: context))
                     continue
                 }
             }
             // 没有明确语言分界的字幕保留原有换行，包括多位说话人的对白。
             let text = plain(body)
-            if !text.isEmpty { cues.append(Cue(startMs: startMs, endMs: end, text: text, alignment: alignment)) }
+            if !text.isEmpty { cues.append(Cue(startMs: startMs, endMs: end, text: text, alignment: alignment, sourceContext: context)) }
         }
         return cues
     }
@@ -1328,6 +1335,17 @@ enum SubtitlePolisher {
     private static let assOverride = #"\{(?:\\[a-zA-Z][^{}\\]*)+\}"#
     private static let assAlignment = #"\\an([1-9])(?=\\|\})"#
 
+    private static let sourceMarkerPattern = try! NSRegularExpression(
+        pattern: #"<v(?:\.[^\s>]+)?\s+[^>]+>|\\(?:pos|move)\([^)]*\)"#
+    )
+
+    private static func sourceMarkers(in text: String) -> [String] {
+        guard text.contains("<v") || text.contains("\\") else { return [] }
+        return sourceMarkerPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range, in: text).map { String(text[$0]) }
+        }
+    }
+
     static func stripTags(_ text: String) -> String {
         var out = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
         out = out.replacingOccurrences(of: assOverride, with: "", options: .regularExpression)
@@ -1347,15 +1365,16 @@ enum SubtitlePolisher {
     static func parse(_ content: String, preferChineseInBilingual: Bool = false) -> [Cue] {
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
-        var rawEntries: [(start: Int, end: Int, lines: [String], alignment: Int?)] = []
+        var rawEntries: [(start: Int, end: Int, lines: [String], alignment: Int?, context: [String])] = []
         var i = 0
         while i < lines.count {
             let line = lines[i].trimmingCharacters(in: .whitespaces)
             if line.contains("-->") {
                 let halves = line.components(separatedBy: "-->")
-                if halves.count >= 2,
-                   let start = parseTimestamp(halves[0]),
-                   let end = parseTimestamp(halves[1].split(separator: " ").first.map(String.init) ?? halves[1]) {
+                let endAndSettings = halves[1].split(whereSeparator: \.isWhitespace)
+                if let start = parseTimestamp(halves[0]),
+                   let stamp = endAndSettings.first, let end = parseTimestamp(String(stamp)) {
+                    var context = endAndSettings.dropFirst().map(String.init)
                     i += 1
                     var textLines: [String] = []
                     var alignment: Int?
@@ -1367,12 +1386,13 @@ enum SubtitlePolisher {
                            let position = t[tag].range(of: Self.assAlignment, options: .regularExpression) {
                             alignment = Int(String(t[position].last ?? " "))
                         }
+                        context += sourceMarkers(in: t)
                         let clean = stripTags(t)
                         if !clean.isEmpty { textLines.append(clean) }
                         i += 1
                     }
                     if !textLines.isEmpty {
-                        rawEntries.append((start, max(end, start), textLines, alignment))
+                        rawEntries.append((start, max(end, start), textLines, alignment, context))
                     }
                     continue
                 }
@@ -1401,7 +1421,7 @@ enum SubtitlePolisher {
                 text = entry.lines.joined(separator: separator).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             if !text.isEmpty {
-                cues.append(Cue(startMs: entry.start, endMs: entry.end, text: text, alignment: entry.alignment))
+                cues.append(Cue(startMs: entry.start, endMs: entry.end, text: text, alignment: entry.alignment, sourceContext: entry.context))
             }
         }
         return cues
@@ -1424,9 +1444,15 @@ enum SubtitlePolisher {
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // YouTube 自动 SRT/VTT 把每条对白多留到后续一两条。双语不叠加旧句，但保留各句开始时间和原话。
-    // 独立位置（如顶部的标识）和同一刻开始的真实并行字幕不强行改写。
     static func prepareTranslationCues(_ cues: [Cue], resolveRollingOverlap: Bool) -> [Cue] {
+        translationTimeline(cues, resolveRollingOverlap: resolveRollingOverlap).prepared
+    }
+
+    // YouTube 的描边等样式层可能导出为同一句的多份副本。先按原始毫秒时间、双行文本、
+    // 位置和说话人精确去重，再截短重叠区间。保留首次出现的顺序，包括不相邻的重复层。
+    private static func translationTimeline(_ raw: [Cue], resolveRollingOverlap: Bool) -> (original: [Cue], prepared: [Cue]) {
+        var seen = Set<Cue>()
+        let cues = raw.filter { seen.insert($0).inserted }
         var adjusted = cues
         if resolveRollingOverlap {
             let sorted = cues.indices.sorted { (cues[$0].startMs, $0) < (cues[$1].startMs, $1) }
@@ -1446,7 +1472,7 @@ enum SubtitlePolisher {
                 }
             }
         }
-        return adjusted.compactMap { original in
+        let prepared = adjusted.compactMap { original -> Cue? in
             var cue = original
             cue.text = withoutMusicMarkers(cue.text)
             guard !cue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -1456,6 +1482,7 @@ enum SubtitlePolisher {
             }
             return cue
         }
+        return (cues, prepared)
     }
 
     /// 去除 YouTube 自动字幕的滚动重复行、合并碎片短句、清理行首孤立标点。
@@ -1465,10 +1492,14 @@ enum SubtitlePolisher {
         // 同时防御 Whisper 在纯音乐/静音段连续复读同一句：若连续重复过多或合并跨度超过 8 秒，直接丢弃后续复读段，不拉长驻留时间
         var deduped: [Cue] = []
         var repeatCount = 0
-        for cue in raw {
+        for var cue in raw {
             let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
-            if let last = deduped.last {
+            cue.text = text
+            // 翻译时同一时刻的不同对白已经过精确去重，不再把并行字幕当成滚动续句。
+            if let last = deduped.last, mergeFragments ||
+                (cue.startMs > last.startMs && cue.startMs - last.endMs <= 1500 &&
+                 cue.alignment == last.alignment && cue.sourceContext == last.sourceContext) {
                 if text == last.text {
                     repeatCount += 1
                     let gap = cue.startMs - last.endMs
@@ -1492,7 +1523,8 @@ enum SubtitlePolisher {
                         deduped[deduped.count - 1].text = text
                         deduped[deduped.count - 1].endMs = max(last.endMs, cue.endMs)
                     } else {
-                        deduped.append(Cue(startMs: cue.startMs, endMs: cue.endMs, text: remainder))
+                        cue.text = remainder
+                        deduped.append(cue)
                     }
                     continue
                 }
@@ -1503,14 +1535,15 @@ enum SubtitlePolisher {
                             deduped[deduped.count - 1].endMs = max(last.endMs, cue.endMs)
                         }
                     } else {
-                        deduped.append(Cue(startMs: cue.startMs, endMs: cue.endMs, text: remainder))
+                        cue.text = remainder
+                        deduped.append(cue)
                     }
                     continue
                 }
             } else {
                 repeatCount = 0
             }
-            deduped.append(Cue(startMs: cue.startMs, endMs: cue.endMs, text: text))
+            deduped.append(cue)
         }
 
         // 第 2 步：把行首孤立标点归位到上一条末尾，并合并过短的相邻碎片
@@ -3510,9 +3543,9 @@ enum SubtitlePolisher {
         // 翻译跟随清理后的原文时间轴，单条过长时只换显示行。
         let isRolling = subURL.pathExtension.lowercased() == "vtt"
             && rawContent.range(of: #"<\d{2}:\d{2}(?::\d{2})?\.\d{3}>"#, options: .regularExpression) != nil
-        let inputCues = mode == .translate
-            ? prepareTranslationCues(parsedCues, resolveRollingOverlap: subURL.pathExtension.lowercased() != "ass")
-            : parsedCues
+        let (originalCues, inputCues) = mode == .translate
+            ? translationTimeline(parsedCues, resolveRollingOverlap: subURL.pathExtension.lowercased() != "ass")
+            : (parsedCues, parsedCues)
         if mode == .translate, inputCues.isEmpty {
             return ProcessingResult(L("未发现需要翻译的对白，已保留原字幕"), .skipped)
         }
@@ -3534,7 +3567,7 @@ enum SubtitlePolisher {
         let srcLang = detectLanguage(subtitleURL: subURL, videoURL: videoURL, cues: cleanedCues)
         let rollingEnglish = mode == .translate && srcLang == "en"
             && subURL.pathExtension.lowercased() != "ass"
-            ? RollingEnglishPhrases.join(cleanedCues, original: parsedCues)
+            ? RollingEnglishPhrases.join(cleanedCues, original: originalCues)
             : (cues: cleanedCues, didJoin: false)
         if rollingEnglish.didJoin {
             let words: [RollingSubtitlePlayback.Word]
@@ -3659,7 +3692,7 @@ enum SubtitlePolisher {
         let genre = (config.genre ?? .automatic).resolved(title: videoURL.lastPathComponent, sources: cleanedCues.map(\.text))
         if translate, config.autoCleanStructure, srcLang == "en", genre != .dialogue,
            !rollingEnglish.didJoin, ["srt", "vtt"].contains(subURL.pathExtension.lowercased()),
-           zip(parsedCues, parsedCues.dropFirst()).allSatisfy({ $0.endMs <= $1.startMs }) {
+           zip(originalCues, originalCues.dropFirst()).allSatisfy({ $0.endMs <= $1.startMs }) {
             cleanedCues = await SubtitleShotCheck.group(cleanedCues, width: width, video: videoURL, detailed: config.detailed)
         }
         guard !Task.isCancelled else { return nil }

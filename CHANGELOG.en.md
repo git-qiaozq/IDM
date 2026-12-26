@@ -1,5 +1,11 @@
 # What's New
 
+## 1.3.2 · 2026-12-26
+
+- Fixed an issue that made two sets of bilingual subtitles appear at once on some videos. IDM now removes duplicate caption layers before translation to avoid translating the same line twice.
+- Keeps distinct lines spoken at the same time, captions in different positions and dialogue repeated later.
+- Updating leaves existing subtitles unchanged. To fix an affected video, right-click it in Completed and translate it again.
+
 ## 1.3.1 · 2026-12-26
 
 - Fixed an issue where IINA could select a single-language track when opening a video from IDM. Bilingual subtitles now take priority even when a video has embedded subtitles or multiple external tracks.
