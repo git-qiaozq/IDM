@@ -6,7 +6,8 @@ struct IINAPlaybackTests {
     private let video = URL(fileURLWithPath: "/tmp/IDM – Demo, 01.mp4")
     private let ass = URL(fileURLWithPath: "/tmp/IDM – Demo, 01.zh-en.ass")
     private var player: IINAPlayback {
-        IINAPlayback(cli: URL(fileURLWithPath: "/usr/bin/false"), video: video, subtitle: ass)
+        IINAPlayback(application: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app"),
+                     video: video, subtitle: ass)
     }
 
     private func track(_ id: Int, _ url: URL?, selected: Bool = false, type: String = "sub") -> [String: Any] {
@@ -62,7 +63,7 @@ struct IINAPlaybackTests {
         let sub = dir.appendingPathComponent(ass.lastPathComponent)
         try Data("movie".utf8).write(to: file)
         try Data("[Events]".utf8).write(to: sub)
-        let test = IINAPlayback(cli: player.cli, video: file, subtitle: sub)
+        let test = IINAPlayback(application: player.application, video: file, subtitle: sub)
         var operations = [[String]]()
         for removed in [false,true] {
             if removed { try FileManager.default.removeItem(at: sub) }
@@ -103,10 +104,23 @@ struct IINAPlaybackTests {
         #expect(selected == 2)
     }
 
-    @Test func noPlayerOrWrongDirectoryUsesSystemFallback() {
-        #expect(!player.launch())
+    @Test func workspaceActivatesOnlyTheNewPlayerAndKeepsItsArguments() {
+        let socket = URL(fileURLWithPath: "/tmp/IDM test/selection")
+        let plan = player
+        for channel in [socket, nil] {
+            let config = plan.launchConfiguration(socket: channel)
+            #expect(config.activates && config.createsNewApplicationInstance)
+            #expect(!config.hides && !config.hidesOthers)
+            #expect(config.arguments == plan.arguments(socket: channel))
+            #expect(config.arguments.filter { $0 == IINAPlayback.playbackPath(video) }.count == 1)
+        }
+    }
+
+    @Test func noPlayerOrWrongDirectoryUsesSystemFallback() async {
+        let started = await player.launch()
+        #expect(!started)
         #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: URL(fileURLWithPath: "/tmp/IINA.app"),
             preferredSubtitle: URL(fileURLWithPath: "/other/" + ass.lastPathComponent),
-            bundleIdentifier: { _ in "com.colliderli.iina" }, isExecutable: { _ in true }) == nil)
+            bundleIdentifier: { _ in "com.colliderli.iina" }) == nil)
     }
 }

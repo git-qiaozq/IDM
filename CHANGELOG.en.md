@@ -1,5 +1,10 @@
 # What's New
 
+## 1.3.3 · 2026-12-26
+
+- Fixed an issue where IINA could open behind IDM when playing a video with bilingual subtitles from Completed. The new video comes to the front even when other videos are open.
+- Closing the main IDM window keeps the most recently opened IINA video in front.
+
 ## 1.3.2 · 2026-12-26
 
 - Fixed an issue that made two sets of bilingual subtitles appear at once on some videos. IDM now removes duplicate caption layers before translation to avoid translating the same line twice.

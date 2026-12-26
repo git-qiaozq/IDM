@@ -379,20 +379,19 @@ struct SubtitleOrganizationTests {
             for: video,
             defaultApp: iinaApp,
             preferredSubtitle: preferred,
-            bundleIdentifier: { _ in "com.colliderli.iina" },
-            isExecutable: { $0.hasSuffix("/IINA.app/Contents/MacOS/iina-cli") }
+            bundleIdentifier: { _ in "com.colliderli.iina" }
         ))
-        #expect(plan.cli.path == "/Applications/IINA.app/Contents/MacOS/iina-cli")
+        #expect(plan.application == iinaApp)
         #expect(plan.arguments(socket: nil) == ["--no-stdin", "-subAutoLoadPriorityString", ".zh-it", IINAPlayback.playbackPath(video)])
         #expect(plan.subtitle == preferred.standardizedFileURL)
         #expect(plan.arguments(socket: URL(fileURLWithPath: "/tmp/example")).contains("--mpv-input-ipc-server=/tmp/example"))
         #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,
-            bundleIdentifier: { _ in "test.other" }, isExecutable: { _ in true }) == nil)
-        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,
-            bundleIdentifier: { _ in "com.colliderli.iina" }, isExecutable: { _ in false }) == nil)
+            bundleIdentifier: { _ in "test.other" }) == nil)
+        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: nil,
+            bundleIdentifier: { _ in "com.colliderli.iina" }) == nil)
 
         let quickTime = URL(fileURLWithPath: "/System/Applications/QuickTime Player.app")
-        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: quickTime, preferredSubtitle: preferred, isExecutable: { _ in true }) == nil)
+        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: quickTime, preferredSubtitle: preferred) == nil)
     }
 }
 

@@ -1,10 +1,11 @@
+import AppKit
 import Darwin
 import Foundation
 
 /// 仅在打开视频时校准一次选轨。IINA 会在后台加载外挂字幕后自行选择第 1 轨，
 /// 这个编号可能属于内嵌字幕，不能从文件名或目录顺序推算。
 struct IINAPlayback: Sendable {
-    let cli: URL
+    let application: URL
     let video: URL
     let subtitle: URL
 
@@ -29,30 +30,33 @@ struct IINAPlayback: Sendable {
         return args + [Self.playbackPath(video)]
     }
 
+    // 让系统直接启动并激活播放本次视频的实例。复用旧实例会忽略本次的
+    // 命令行参数，包括视频路径和专用选轨通道。
+    func launchConfiguration(socket: URL?) -> NSWorkspace.OpenConfiguration {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.activates = true
+        config.promptsUserIfNeeded = false
+        config.arguments = arguments(socket: socket)
+        return config
+    }
+
     /// 返回值只表示播放器是否成功启动。校准失败也不能再打开第二个窗口。
-    func launch() -> Bool {
+    func launch() async -> Bool {
         let endpoint = Endpoint()
-        let process = Process()
-        process.executableURL = cli
-        process.arguments = arguments(socket: endpoint?.url)
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        let done = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in done.signal() }
-        do { try process.run() } catch {
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: application,
+                configuration: launchConfiguration(socket: endpoint?.url))
+        } catch {
             endpoint?.remove()
             return false
         }
-        // 启动器只负责派生播放器。无法确认它是否已交接时，不强制结束或重复打开。
-        let exited = done.wait(timeout: .now() + 3) == .success
-        if exited && process.terminationStatus != 0 {
-            endpoint?.remove()
-            return false
+        guard let endpoint else { return true }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let connection = endpoint.connect()
+            endpoint.remove()
+            if let connection { try? selectSubtitle(using: connection.command) }
         }
-        let connection = endpoint?.connect()
-        endpoint?.remove()
-        if let connection { try? selectSubtitle(using: connection.command) }
         return true
     }
 

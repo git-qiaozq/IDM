@@ -47,20 +47,18 @@ enum CompletedFileAction {
         for video: URL,
         defaultApp: URL?,
         preferredSubtitle: URL?,
-        bundleIdentifier: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier },
-        isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+        bundleIdentifier: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier }
     ) -> IINAPlayback? {
-        guard let defaultApp, let preferredSubtitle,
+        guard let defaultApp, defaultApp.isFileURL, defaultApp.pathExtension.lowercased() == "app",
+              let preferredSubtitle,
               FileSelection.videoExt.contains(video.pathExtension.lowercased()) else { return nil }
         guard bundleIdentifier(defaultApp)?.lowercased() == "com.colliderli.iina" else { return nil }
-        let cli = defaultApp.appendingPathComponent("Contents/MacOS/iina-cli")
-        guard isExecutable(cli.path) else { return nil }
 
         guard video.isFileURL, preferredSubtitle.isFileURL,
               preferredSubtitle.pathExtension.lowercased() == "ass",
               preferredSubtitle.deletingLastPathComponent().standardizedFileURL == video.deletingLastPathComponent().standardizedFileURL,
               SubtitlePolisher.matchesSidecar(preferredSubtitle, video: video) else { return nil }
-        return IINAPlayback(cli: cli, video: video.standardizedFileURL, subtitle: preferredSubtitle.standardizedFileURL)
+        return IINAPlayback(application: defaultApp, video: video.standardizedFileURL, subtitle: preferredSubtitle.standardizedFileURL)
     }
 
     @MainActor static func perform(_ file: URL) {
@@ -74,12 +72,12 @@ enum CompletedFileAction {
                 NSWorkspace.shared.open(file)
                 return
             }
-            // 查找外挂字幕和等待启动器退出都不占用主线程。保留原来的默认打开路径作为兜底。
-            DispatchQueue.global(qos: .userInitiated).async {
+            // 在后台查找外挂字幕。仅在无法启动播放器时退回系统默认打开方式。
+            Task.detached(priority: .userInitiated) {
                 let subtitle = SubtitlePolisher.preferredPlaybackSubtitle(for: file)
                 if let plan = preferredIINALaunch(for: file, defaultApp: app, preferredSubtitle: subtitle),
-                   plan.launch() { return }
-                DispatchQueue.main.async {
+                   await plan.launch() { return }
+                await MainActor.run {
                     if resolvedMode(for: file) == .openDefault { NSWorkspace.shared.open(file) }
                     else { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                 }
