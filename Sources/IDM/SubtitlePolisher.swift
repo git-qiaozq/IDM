@@ -4003,10 +4003,9 @@ enum SubtitlePolisher {
             }
         }
 
-        var renderReviewTimes: [Int] = []
         func exportNotice(_ message: String) -> String {
             guard translate, !effectiveChineseEnglish, aiCuesAccepted > 0 else { return message }
-            return SubtitleExportCaution.appending(to: message, sources: sourceTexts, cues: updated, renderTimes: renderReviewTimes, details: true)
+            return SubtitleExportCaution.appending(to: message, sources: sourceTexts, cues: updated, details: true)
         }
 
         let outputTargetURL: URL
@@ -4036,7 +4035,6 @@ enum SubtitlePolisher {
                 let content: String
                 if effectiveBilingual {
                     content = renderASS(updated, bilingual: true, allowCombinedText: false, presentationWidth: width)
-                    renderReviewTimes = SubtitleASSAudit.reviewTimes(in: content, expected: updated)
                 } else {
                     content = renderSRT(updated)
                 }

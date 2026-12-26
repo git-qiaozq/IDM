@@ -62,4 +62,31 @@ struct SubtitleExportCautionTests {
         #expect(ass.contains("0:00:19.64,0:00:21.30"))
         #expect(try String(contentsOf:source,encoding:.utf8)==input)
     }
+
+    @Test func ignoresReadingSpeedAndLineLengthWithoutSemanticErrors() {
+        let sources = ["This is a very fast spoken sentence with no numbers or links."]
+        let cues = [SubtitlePolisher.Cue(
+            startMs: 15_000,
+            endMs: 16_200,
+            text: "这是一句语速非常快而且单行字数略长但翻译意思完全正确的字幕",
+            secondaryText: sources[0]
+        )]
+        #expect(SubtitleExportCaution.readingTooFast(cues[0]))
+        #expect(SubtitleStyleStandard.exceedsLineTarget(cues[0].text))
+        let plain = SubtitleExportCaution.appending(to: "已生成双语字幕", sources: sources, cues: cues, details: true)
+        #expect(plain == "已生成双语字幕")
+    }
+
+    @Test func verifiedUnitConversionsAvoidFalseAlarmsButMissingFiguresStillMatter() {
+        let source = "Measure 1000 milligrams."
+        let message = "完成"
+        func check(_ text: String) -> String {
+            SubtitleExportCaution.appending(to: message, sources: [source],
+                cues: [.init(startMs: 500, endMs: 2000, text: text)], details: true)
+        }
+        #expect(check("测量 1 克") == message)
+        #expect(check("测量 2 克") != message)
+        #expect(check("测量重量") != message)
+        #expect(SubtitleReviewEvidence.missingFigures(in: "测量 1 克", source: "Step 12, measure 1000 milligrams.").contains("12"))
+    }
 }

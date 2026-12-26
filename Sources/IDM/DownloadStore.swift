@@ -222,13 +222,15 @@ final class DownloadStore: ObservableObject {
     }
 
     private func showSubtitleResult(_ message: String, status: SubtitlePolisher.ProcessingResult.Status) {
+        // 时间点明细保留在任务的悬停提示里。
+        let bannerText = String(message.prefix(while: { !$0.isNewline }))
         switch status {
         case .success:
-            showNotice(message, kind: .success)
+            showNotice(bannerText, kind: .success)
         case .warning:
-            showNotice(message, kind: .warning)
+            showNotice(bannerText, kind: .warning)
         case .skipped:
-            showNotice(message, kind: .info)
+            showNotice(bannerText, kind: .info)
         }
     }
 

@@ -61,7 +61,9 @@ enum SubtitleReviewEvidence {
         // In "10 to 15%" both endpoints can carry the percent sign in Chinese.
         let range = source.replacingOccurrences(of: #"(\d+)\s*(?:to|[-–])\s*(\d+)%"#, with: "$1% to $2%", options: .regularExpression)
         let expanded = normalized.replacingOccurrences(of: #"(\d+)\s*(?:到|至|[-–])\s*(\d+)%"#, with: "$1% 到 $2%", options: .regularExpression)
-        return matches(range).subtracting(matches(expanded))
+        let missing = matches(range).subtracting(matches(expanded))
+        if !missing.isEmpty, SubtitleExportCaution.verifiedConversion(source: source, target: target) { return [] }
+        return missing
     }
 
     static func repeatedTail(previous: String, current: String) -> Bool {

@@ -1502,7 +1502,6 @@
 "翻译模式" = "Translation mode";
 "精细" = "Detailed";
 "快速" = "Fast";
-"阅读速度或排版" = "Reading speed or layout";
 "译意或数字优先" = "Check meaning or figures first";
 "自动判断会根据视频标题和字幕内容选择题材。手动选择后，对之后的翻译生效。" = "Automatic uses the video title and subtitle text to choose a genre. Your selection applies to future translations.";
 "快速模式只复核关键疑点。精细模式还会检查更多译句，并在合并英文短句时抽查镜头切换。两种模式都使用当前翻译服务。" = "Fast checks the most important issues. Detailed reviews more lines and samples scene changes when joining short English fragments. Both use your selected translation service.";
