@@ -61,10 +61,10 @@ struct SingleVideoSubtitleTests {
         #expect(try String(contentsOf: original, encoding: .utf8) == text)
     }
 
-    @Test func successfulTranscriberWithNoCuesReportsNoSpeech() throws {
+    @Test(arguments: [true, false]) func successfulTranscriberWithNoCuesReportsNoSpeech(_ allowChinese: Bool) throws {
         let video = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         let outcome = try SubtitleTranscriber.transcribe(video, tools: .init(ffmpeg: "ffmpeg", whisper: "whisper", model: "fixture"),
-                                                         allowChinese: true) { bin, args in
+                                                         allowChinese: allowChinese) { bin, args in
             if bin == "whisper", let output = args.last {
                 try Data().write(to: URL(fileURLWithPath: output + ".srt"))
             }

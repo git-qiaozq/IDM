@@ -1006,25 +1006,34 @@ enum SubtitlePolisher {
 
     @discardableResult
     static func restoreOriginal(for videoURL: URL) -> Bool {
+        restoreOriginalWithReceipt(for: videoURL).restored
+    }
+
+    /// 只对本次新写出的外文单语轨记录文件身份。
+    /// 随后再次触发双语翻译且用户未编辑该原轨时，可在校验一致后重新自动收起。
+    static func restoreOriginalWithReceipt(for videoURL: URL) -> (restored: Bool, receipt: GeneratedSource?) {
         let path = videoURL.standardizedFileURL.path
-        guard activeVideos.withLock({ $0.insert(path).inserted }) else { return false }
+        guard activeVideos.withLock({ $0.insert(path).inserted }) else { return (false, nil) }
         defer { activeVideos.withLock { _ = $0.remove(path) } }
         guard let pair = findBackup(for: videoURL),
-              let data = try? Data(contentsOf: pair.backup) else { return false }
+              let data = try? Data(contentsOf: pair.backup) else { return (false, nil) }
         let fm = FileManager.default
         let dir = videoURL.deletingLastPathComponent()
         let prefix = videoURL.deletingPathExtension().lastPathComponent.lowercased() + "."
         let outputs = SubtitleOutputs(backup: pair.backup)
         do {
+            var receipt: GeneratedSource?
             if fm.fileExists(atPath: pair.original.path) {
-                guard isRegularSubtitle(pair.original) else { return false }
+                guard isRegularSubtitle(pair.original) else { return (false, nil) }
                 if !fm.contentsEqual(atPath: pair.original.path, andPath: pair.backup.path) {
-                    guard outputs.owns(pair.original) else { return false }
+                    guard outputs.owns(pair.original) else { return (false, nil) }
                     try data.write(to: pair.original, options: .atomic)
                 }
             } else {
                 try data.write(to: pair.original, options: .withoutOverwriting)
+                receipt = GeneratedSource(video: videoURL, created: pair.original)
             }
+            guard fm.contentsEqual(atPath: pair.original.path, andPath: pair.backup.path) else { return (false, nil) }
             for name in outputs.hashes.keys where name.lowercased().hasPrefix(prefix) {
                 let file = dir.appendingPathComponent(name)
                 guard file.lastPathComponent == name, matchesSidecar(file, video: videoURL),
@@ -1034,9 +1043,9 @@ enum SubtitlePolisher {
             }
             try? fm.removeItem(at: outputs.manifest)
             try? fm.removeItem(at: pair.backup)
-            return true
+            return (true, receipt)
         } catch {
-            return false
+            return (false, nil)
         }
     }
 

@@ -225,7 +225,7 @@ enum SubtitleTranscriber {
         let wav = work.appendingPathComponent("audio.wav")
         guard try run(tools.ffmpeg, ["-nostdin", "-v", "error", "-i", video.path, "-map", "0:a:0",
                                      "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav.path]) else { return nil }
-        if allowChinese && isSilentPCM16Wave(wav) { return .noSpeech }
+        if isSilentPCM16Wave(wav) { return .noSpeech }
         let output = work.appendingPathComponent("transcript")
         // -mc 0 禁用跨段文本上下文，-sns 抑制非语音 token，防止纯音乐/静音段无限复读上一句；
         // 逐词时间只写入完整 JSON，保留 SRT 供未对齐的模型回退。
@@ -240,8 +240,10 @@ enum SubtitleTranscriber {
         let metadata = try? Data(contentsOf: output.appendingPathExtension("json"))
         let dtwCues = metadata.flatMap(cuesFromWhisperJSON)
         let cues = (dtwCues?.isEmpty == false) ? dtwCues! : SubtitlePolisher.parse(text)
-        guard !cues.isEmpty else { return allowChinese ? .noSpeech : nil }
-        if allowChinese && SubtitlePolisher.prepareTranslationCues(cues, resolveRollingOverlap: false).isEmpty { return .noSpeech }
+        guard !cues.isEmpty else {
+            return allowChinese || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .noSpeech : nil
+        }
+        if SubtitlePolisher.prepareTranslationCues(cues, resolveRollingOverlap: false).isEmpty { return .noSpeech }
         let language = metadata.flatMap(sourceLanguage)
         if !allowChinese && (language == "zh" || (language == nil && SubtitlePolisher.isChineseContent(cues))) {
             return .skippedChinese
