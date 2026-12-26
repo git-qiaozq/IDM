@@ -1,5 +1,10 @@
 # What's New
 
+## 1.3.1 · 2026-12-26
+
+- Fixed an issue where IINA could select a single-language track when opening a video from IDM. Bilingual subtitles now take priority even when a video has embedded subtitles or multiple external tracks.
+- You can switch tracks in IINA during playback. IDM preserves the original subtitles and your player preferences.
+
 ## 1.3.0 · 2026-12-26
 
 - The video hover button retries when the extension is waking up or the connection drops. Retries of the same click do not add a second task. Error messages explain how to proceed.

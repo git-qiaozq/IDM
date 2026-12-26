@@ -109,7 +109,7 @@ Select **AI translation (Bilingual)** to create subtitles with Chinese above the
 
 Choose the genre and translation mode in **Settings → Advanced → Subtitle Translation**. By default, IDM detects the genre and uses Detailed mode to review more lines and sample scene changes when joining short English captions. Fast mode keeps the essential checks. Both use the service selected in Subtitles.
 
-Right-click a completed video to export or restore its backed-up original subtitles. When IINA is your default player, opening a video with multiple external subtitle tracks from IDM prioritizes the bilingual track.
+Right-click a completed video to export or restore its backed-up original subtitles. When IINA is your default player, opening a video from IDM selects the matching bilingual subtitle file even if the video contains embedded subtitles. You can switch tracks during playback.
 
 <div align="center">
 <img src="docs/images/subtitle-translation-comparison-nasa-en.png" alt="Before and after subtitle processing at 00:09.50: fragmented auto-captions vs clean bilingual ASS" width="880">

@@ -311,7 +311,7 @@ struct SubtitleOrganizationTests {
         #expect(output.lastPathComponent == "Auguri - Giorgia Meloni.zh-it.ass")
         #expect(try Set(fm.contentsOfDirectory(atPath: dir.path).filter { !$0.hasPrefix(".") }) ==
                 [video.lastPathComponent, "Auguri - Giorgia Meloni.zh-it.ass"])
-        #expect(Engine.preferredPlaybackSubtitle(for: video) == nil)
+        #expect(Engine.preferredPlaybackSubtitle(for: video)?.standardizedFileURL == output.standardizedFileURL)
         #expect(Engine.originalSourceName(for: video) == recognized.lastPathComponent)
         let exported = dir.appendingPathComponent("原文.srt")
         try Engine.exportOriginalSource(for: video, to: exported)
@@ -383,10 +383,9 @@ struct SubtitleOrganizationTests {
             isExecutable: { $0.hasSuffix("/IINA.app/Contents/MacOS/iina-cli") }
         ))
         #expect(plan.cli.path == "/Applications/IINA.app/Contents/MacOS/iina-cli")
-        #expect(plan.arguments.contains("--no-stdin"))
-        #expect(plan.arguments.contains("--mpv-sub-file=\(preferred.path)"))
-        #expect(plan.arguments.contains("--mpv-slang=zh-it,zh,zh-hans,chi,zho"))
-        #expect(plan.arguments.last == video.path)
+        #expect(plan.arguments(socket: nil) == ["--no-stdin", "-subAutoLoadPriorityString", ".zh-it", IINAPlayback.playbackPath(video)])
+        #expect(plan.subtitle == preferred.standardizedFileURL)
+        #expect(plan.arguments(socket: URL(fileURLWithPath: "/tmp/example")).contains("--mpv-input-ipc-server=/tmp/example"))
         #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,
             bundleIdentifier: { _ in "test.other" }, isExecutable: { _ in true }) == nil)
         #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,

@@ -510,25 +510,9 @@ enum SubtitlePolisher {
         return candidates.first(where: { $0.lastPathComponent.lowercased() == stem + "zh-en.ass" }) ?? candidates.first
     }
 
-    /// 播放打开时的首选双语字幕：仅在同目录同时存在其他竞争外挂字幕时返回，
-    /// 让 IINA 等按文件名排序的播放器在存在 `.it.srt` / `.en.srt` 等原轨时也能默认选中双语 `.zh-*.ass`。
+    /// 即使只有一份外挂字幕，也可能与视频内嵌的默认原轨竞争。
     static func preferredPlaybackSubtitle(for videoURL: URL) -> URL? {
-        guard let bilingual = editingSRTSource(for: videoURL) else { return nil }
-        let dir = videoURL.deletingLastPathComponent()
-        let stem = videoURL.deletingPathExtension().lastPathComponent.lowercased()
-        let prefix = stem + "."
-        guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil),
-              !sharesSubtitleName(videoURL, entries: entries) else { return nil }
-        let hasCompetingSidecar = entries.contains { url in
-            let raw = url.lastPathComponent
-            guard !raw.hasPrefix("."), subtitleExts.contains(url.pathExtension.lowercased()) else { return false }
-            let lower = raw.lowercased()
-            let matchesStem = url.deletingPathExtension().lastPathComponent.lowercased() == stem
-            guard (matchesStem || lower.hasPrefix(prefix)), matchesSidecar(url, video: videoURL),
-                  isRegularSubtitle(url) else { return false }
-            return url.standardizedFileURL != bilingual.standardizedFileURL
-        }
-        return hasCompetingSidecar ? bilingual : nil
+        editingSRTSource(for: videoURL)
     }
 
     static func editingSRT(from ass: String) -> String? {
