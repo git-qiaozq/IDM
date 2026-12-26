@@ -14,8 +14,8 @@ struct SubtitlePlaybackTests {
         var config = SubtitlePolishConfig()
         config.aiEnabled = true
         config.bilingual = true
-        let generated = try #require(SubtitlePolisher.GeneratedEnglish(video: video, created: source))
-        let reply = await SubtitlePolisher.process(videoURL: video, config: config, mode: .translate, generatedEnglish: generated,
+        let generated = try #require(SubtitlePolisher.GeneratedSource(video: video, created: source))
+        let reply = await SubtitlePolisher.process(videoURL: video, config: config, mode: .translate, generatedSource: generated,
             aiTranslator: { batch, _, _ in (batch.map { "你在哪？\n" + $0 }, true) })
         let output = try #require(reply?.outputURL)
         #expect(output.lastPathComponent == "Test.zh-en.ass")

@@ -16,12 +16,12 @@ struct SubtitleOrganizationTests {
         try await body(dir, video, video.deletingPathExtension().appendingPathExtension("en.srt"))
     }
 
-    private func translate(_ video: URL, _ created: Engine.GeneratedEnglish? = nil,
+    private func translate(_ video: URL, _ created: Engine.GeneratedSource? = nil,
                            retranslate: Bool = false, fail: Bool = false) async -> Engine.ProcessingResult? {
         var config = SubtitlePolishConfig()
         config.bilingual = true
         return await Engine.process(videoURL: video, config: config, mode: .translate,
-            preservePreviousTranslation: retranslate, generatedEnglish: created, aiTranslator: { batch, _, _ in
+            preservePreviousTranslation: retranslate, generatedSource: created, aiTranslator: { batch, _, _ in
                 (batch.map { (retranslate ? "你在哪里？" : "你在哪？") + "\n" + $0 }, !fail)
             })
     }
@@ -37,7 +37,7 @@ struct SubtitleOrganizationTests {
             }
             guard case .generated(let recognized) = outcome else { Issue.record("No transcription"); return }
             #expect(recognized == source)
-            let created = try #require(Engine.GeneratedEnglish(video: video, created: recognized))
+            let created = try #require(Engine.GeneratedSource(video: video, created: recognized))
             let first = await translate(video, created)
             let output = try #require(first?.outputURL)
             #expect(first?.status == .success)
@@ -46,14 +46,14 @@ struct SubtitleOrganizationTests {
             #expect(Engine.findSubtitle(for: video)?.lastPathComponent == output.lastPathComponent)
             #expect(Engine.preferredBurnSubtitle(for: video)?.lastPathComponent == output.lastPathComponent)
             #expect(Engine.editingSRTSource(for: video)?.lastPathComponent == output.lastPathComponent)
-            #expect(Engine.originalEnglishName(for: video) == source.lastPathComponent)
+            #expect(Engine.originalSourceName(for: video) == source.lastPathComponent)
             let copy = dir.appendingPathComponent("另存一份.srt")
             let before = try Data(contentsOf: output)
-            try Engine.exportEnglishOriginal(for: video, to: copy)
+            try Engine.exportOriginalSource(for: video, to: copy)
             #expect(try Data(contentsOf: copy) == original)
             #expect(try Data(contentsOf: output) == before)
             try Data("external".utf8).write(to: copy)
-            #expect(throws: (any Error).self) { try Engine.exportEnglishOriginal(for: video, to: copy) }
+            #expect(throws: (any Error).self) { try Engine.exportOriginalSource(for: video, to: copy) }
             #expect(try Data(contentsOf: copy) == Data("external".utf8))
             let next = await translate(video, retranslate: true)
             #expect(next?.status == .success)
@@ -111,10 +111,10 @@ struct SubtitleOrganizationTests {
             #expect(!Engine.hasBackup(for: video))
             #expect(Engine.findSubtitle(for: video) == nil)
             try fm.createSymbolicLink(at: source, withDestinationURL: similar)
-            #expect(Engine.GeneratedEnglish(video: video, created: source) == nil)
+            #expect(Engine.GeneratedSource(video: video, created: source) == nil)
             try fm.removeItem(at: source)
             try original.write(to: source)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
             let result = await translate(video, receipt)
             #expect(result?.status == .success)
             #expect(!fm.fileExists(atPath: source.path))
@@ -128,7 +128,7 @@ struct SubtitleOrganizationTests {
         for fail in [true, false] {
             try await fixture { _, video, source in
                 try original.write(to: source)
-                let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+                let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
                 if !fail { try original.write(to: source, options: .atomic) }
                 let result = await translate(video, receipt, fail: fail)
                 #expect(result?.status == (fail ? .warning : .success))
@@ -143,11 +143,11 @@ struct SubtitleOrganizationTests {
                 Engine.Cue(startMs: i * 4500, endMs: i * 4500 + 2800, text: "This is a test line number \(i + 1).")
             }).utf8)
             try data.write(to: source)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
             var config = SubtitlePolishConfig()
             config.bilingual = true
             let result = await Engine.process(videoURL: video, config: config, mode: .translate,
-                generatedEnglish: receipt, aiTranslator: { batch, _, _ in
+                generatedSource: receipt, aiTranslator: { batch, _, _ in
                     (batch.map { "这一句要译。\n" + $0 }, !batch.contains { $0.contains("number 19.") })
                 })
             #expect(result?.outputURL != nil)
@@ -160,7 +160,7 @@ struct SubtitleOrganizationTests {
             let existing = dir.appendingPathComponent("片名 A.01.zh-en.ass")
             try Data("user track".utf8).write(to: existing)
             try original.write(to: source)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
             let result = await translate(video, receipt)
             let active = try #require(result?.outputURL)
             #expect(active.lastPathComponent == "片名 A.01.zh-en.processed.ass")
@@ -218,7 +218,7 @@ struct SubtitleOrganizationTests {
             let extracted = try #require(Engine.extractEmbeddedSubtitle(for: video, preferForeign: true, requireNewFile: true))
             #expect(Engine.extractEmbeddedSubtitle(for: video, preferForeign: true, requireNewFile: true) == nil)
             let raw = try Data(contentsOf: extracted)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: extracted))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: extracted))
             let result = await translate(video, receipt)
             let active = try #require(result?.outputURL)
             #expect(!fm.fileExists(atPath: source.path))
@@ -237,12 +237,12 @@ struct SubtitleOrganizationTests {
     @Test func editedWhileTranslatingNeverMovesOrOverwritesUserText() async throws {
         try await fixture { _, video, source in
             try original.write(to: source)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
             let edited = Data("My revision made during translation.".utf8)
             var config = SubtitlePolishConfig()
             config.bilingual = true
             let result = await Engine.process(videoURL: video, config: config, mode: .translate,
-                generatedEnglish: receipt, aiTranslator: { batch, _, _ in
+                generatedSource: receipt, aiTranslator: { batch, _, _ in
                     do { try edited.write(to: source) } catch { Issue.record("Could not edit the fixture") }
                     return (batch.map { "你在哪？\n" + $0 }, true)
                 })
@@ -259,15 +259,15 @@ struct SubtitleOrganizationTests {
             let source = video.deletingPathExtension().appendingPathExtension("en-US.vtt")
             let vtt = Data("WEBVTT\n\n00:00:00.100 --> 00:00:01.800\nWhere are you?\n".utf8)
             try vtt.write(to: source)
-            let receipt = try #require(Engine.GeneratedEnglish(video: video, created: source))
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
             let result = await translate(video, receipt)
             #expect(result?.status == .success)
             #expect(!fm.fileExists(atPath: source.path))
-            #expect(Engine.originalEnglishName(for: video) == source.lastPathComponent)
+            #expect(Engine.originalSourceName(for: video) == source.lastPathComponent)
             let export = dir.appendingPathComponent("英文.vtt")
-            try Engine.exportEnglishOriginal(for: video, to: export)
+            try Engine.exportOriginalSource(for: video, to: export)
             #expect(try Data(contentsOf: export) == vtt)
-            #expect(throws: (any Error).self) { try Engine.exportEnglishOriginal(for: video, to: dir.appendingPathComponent("英文.srt")) }
+            #expect(throws: (any Error).self) { try Engine.exportOriginalSource(for: video, to: dir.appendingPathComponent("英文.srt")) }
         }
     }
 
@@ -283,6 +283,107 @@ struct SubtitleOrganizationTests {
             #expect(try Data(contentsOf: dir.appendingPathComponent("新片名.en.srt")) == original)
             #expect(try Data(contentsOf: other) == original)
             #expect(try Data(contentsOf: text) == Data("notes".utf8))
+        }
+    }
+
+    @Test func nonEnglishGeneratedSpeechArchivesSourceAndSupportsExportAndRestore() async throws {
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: dir) }
+        let video = dir.appendingPathComponent("Auguri - Giorgia Meloni.mp4")
+        try Data("video".utf8).write(to: video)
+        let italian = Data("1\n00:00:00,280 --> 00:00:01,620\nOggi è la vigilia di Natale,\n".utf8)
+        let outcome = try SubtitleTranscriber.transcribe(video, tools: .init(ffmpeg: "fixture", whisper: "whisper", model: "fixture")) { bin, args in
+            if bin == "whisper", let name = args.last {
+                try italian.write(to: URL(fileURLWithPath: name + ".srt"))
+                try Data(#"{"result":{"language":"it"}}"#.utf8).write(to: URL(fileURLWithPath: name + ".json"))
+            }
+            return true
+        }
+        guard case .generated(let recognized) = outcome else { Issue.record("No transcription"); return }
+        #expect(recognized.lastPathComponent == "Auguri - Giorgia Meloni.it.srt")
+        let created = try #require(Engine.GeneratedSource(video: video, created: recognized))
+        var config = SubtitlePolishConfig()
+        config.bilingual = true
+        let result = await Engine.process(videoURL: video, config: config, mode: .translate, generatedSource: created,
+            aiTranslator: { batch, _, _ in (batch.map { "今天是圣诞节前夜\n" + $0 }, true) })
+        let output = try #require(result?.outputURL)
+        #expect(output.lastPathComponent == "Auguri - Giorgia Meloni.zh-it.ass")
+        #expect(try Set(fm.contentsOfDirectory(atPath: dir.path).filter { !$0.hasPrefix(".") }) ==
+                [video.lastPathComponent, "Auguri - Giorgia Meloni.zh-it.ass"])
+        #expect(Engine.preferredPlaybackSubtitle(for: video) == nil)
+        #expect(Engine.originalSourceName(for: video) == recognized.lastPathComponent)
+        let exported = dir.appendingPathComponent("原文.srt")
+        try Engine.exportOriginalSource(for: video, to: exported)
+        #expect(try Data(contentsOf: exported) == italian)
+        #expect(Engine.restoreOriginal(for: video))
+        #expect(try Data(contentsOf: recognized) == italian)
+        #expect(!fm.fileExists(atPath: output.path))
+    }
+
+    @Test func competingSidecarTriggersPreferredIINALaunchForBilingualTrack() throws {
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: dir) }
+        let video = dir.appendingPathComponent("A tutti gli italiani, auguri.mp4")
+        let italian = dir.appendingPathComponent("A tutti gli italiani, auguri.it.srt")
+        let bilingual = dir.appendingPathComponent("A tutti gli italiani, auguri.zh-it.ass")
+        try Data("video".utf8).write(to: video)
+        try Data("1\n00:00:00,280 --> 00:00:01,620\nOggi è la vigilia di Natale,\n".utf8).write(to: italian)
+        try Data("[Events]\nDialogue: 0,0:00:00.28,0:00:01.62,Default,,0,0,0,,今天是圣诞节前夜\\N{\\rSecondary}Oggi è la vigilia di Natale,\n".utf8).write(to: bilingual)
+
+        let preferred = try #require(Engine.preferredPlaybackSubtitle(for: video))
+        #expect(preferred.standardizedFileURL == bilingual.standardizedFileURL)
+
+        let iinaApp = URL(fileURLWithPath: "/Applications/IINA.app")
+        let plan = try #require(CompletedFileAction.preferredIINALaunch(
+            for: video,
+            defaultApp: iinaApp,
+            preferredSubtitle: preferred,
+            bundleIdentifier: { _ in "com.colliderli.iina" },
+            isExecutable: { $0.hasSuffix("/IINA.app/Contents/MacOS/iina-cli") }
+        ))
+        #expect(plan.cli.path == "/Applications/IINA.app/Contents/MacOS/iina-cli")
+        #expect(plan.arguments.contains("--no-stdin"))
+        #expect(plan.arguments.contains("--mpv-sub-file=\(preferred.path)"))
+        #expect(plan.arguments.contains("--mpv-slang=zh-it,zh,zh-hans,chi,zho"))
+        #expect(plan.arguments.last == video.path)
+        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,
+            bundleIdentifier: { _ in "test.other" }, isExecutable: { _ in true }) == nil)
+        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: iinaApp, preferredSubtitle: preferred,
+            bundleIdentifier: { _ in "com.colliderli.iina" }, isExecutable: { _ in false }) == nil)
+
+        let quickTime = URL(fileURLWithPath: "/System/Applications/QuickTime Player.app")
+        #expect(CompletedFileAction.preferredIINALaunch(for: video, defaultApp: quickTime, preferredSubtitle: preferred, isExecutable: { _ in true }) == nil)
+    }
+}
+
+extension SubtitleOrganizationTests {
+    @Test(arguments: ["ja", "ko", "embedded.1234abcd.ja", "fr-CA"])
+    func newForeignTracksPreserveOriginalBytes(_ tag: String) async throws {
+        try await fixture { dir, video, _ in
+            let source = video.deletingPathExtension().appendingPathExtension(tag + ".vtt")
+            let data = Data("WEBVTT\n\n00:00:00.100 --> 00:00:01.500\nBonjour !\n".utf8)
+            try data.write(to: source)
+            let receipt = try #require(Engine.GeneratedSource(video: video, created: source))
+            let result = await translate(video, receipt)
+            #expect(result?.status == .success)
+            #expect(!fm.fileExists(atPath: source.path))
+            let copy = dir.appendingPathComponent("Copy.vtt")
+            try Engine.exportOriginalSource(for: video, to: copy)
+            #expect(try Data(contentsOf: copy) == data)
+            #expect(Engine.restoreOriginal(for: video))
+            #expect(try Data(contentsOf: source) == data)
+        }
+    }
+
+    @Test func chineseAndBilingualTracksAreNeverArchivedAsForeignOriginals() async throws {
+        try await fixture { _, video, _ in
+            for tag in ["zh", "zh-Hans", "zh-en", "zh-ja", "embedded.zh", "zh-Hant"] {
+                let file = video.deletingPathExtension().appendingPathExtension(tag + ".srt")
+                try original.write(to: file)
+                #expect(Engine.GeneratedSource(video: video, created: file) == nil)
+            }
         }
     }
 }

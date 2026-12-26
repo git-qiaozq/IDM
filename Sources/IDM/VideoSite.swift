@@ -1061,7 +1061,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             return values.isDirectory == true && values.isSymbolicLink == false
         }
 
-        func original(video: URL, subtitle: URL?) -> SubtitlePolisher.GeneratedEnglish? {
+        func original(video: URL, subtitle: URL?) -> SubtitlePolisher.GeneratedSource? {
             guard let subtitle, isNewFolder(for: video) else { return nil }
             let tag = subtitle.deletingPathExtension().lastPathComponent
                 .dropFirst(video.deletingPathExtension().lastPathComponent.count + 1).lowercased()
@@ -1173,7 +1173,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             return true
         }
         var subtitle = SubtitlePolisher.findSubtitle(for: video)
-        var generatedEnglish = freshFolder ? scope?.original(video: video, subtitle: subtitle) : nil
+        var generatedSource = freshFolder ? scope?.original(video: video, subtitle: subtitle) : nil
         let checkMovieSubtitles = finished.options?.subtitles == true
             && MovieSubtitleLookup.Release(video.lastPathComponent) != nil
         let requestedSubtitleMode = finished.options?.subtitleMode ?? .original
@@ -1181,7 +1181,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             subtitle = SubtitlePolisher.extractEmbeddedSubtitle(for: video, preferForeign: requestedSubtitleMode == .translate,
                                                                requireNewFile: true,
                                                                isCancelled: { self.lock.withLock { self.transfers[id]?.cancelled != false } })
-            if let subtitle { generatedEnglish = .init(video: video, created: subtitle) }
+            if let subtitle { generatedSource = .init(video: video, created: subtitle) }
         }
         if explicit, requestedSubtitleMode == .translate {
             if let bilingual = SubtitlePolisher.editingSRTSource(for: video),
@@ -1243,7 +1243,7 @@ final class VideoSiteRunner: @unchecked Sendable {
             switch outcome {
             case .generated(let file):
                 subtitle = file
-                generatedEnglish = .init(video: video, created: file)
+                generatedSource = .init(video: video, created: file)
             case .noSpeech:
                 finished.subtitleNotice = L("媒体已下载，未检测到可转写的对白。")
                 finished.subtitleResultStatus = .skipped
@@ -1296,14 +1296,14 @@ final class VideoSiteRunner: @unchecked Sendable {
             translating.subtitleNotice = L("提取术语中…")
             update(translating)
 
-            let createdSource = generatedEnglish
+            let createdSource = generatedSource
             let baseTranslating = translating
             let finalJob = finished
             processSubtitles(id: id) {
                 let summary = await SubtitlePolisher.process(
                     videoURL: video, config: config, mode: mode, chineseEnglish: transcribe && !explicit,
                     translateChineseSource: explicit && requestedSubtitleMode == .translate,
-                    generatedEnglish: createdSource, reuseOnlineChineseWithOriginal: checkMovieSubtitles, progress: { completed, total in
+                    generatedSource: createdSource, reuseOnlineChineseWithOriginal: checkMovieSubtitles, progress: { completed, total in
                     var job = baseTranslating
                     job.progress = max(0.05, min(0.99, Double(completed) / Double(max(1, total))))
                     job.subtitleNotice = "\(completed * 100 / max(1, total))%"

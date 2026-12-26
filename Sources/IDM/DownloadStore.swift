@@ -256,13 +256,13 @@ final class DownloadStore: ObservableObject {
     @Published var subtitleDiscoveryTarget: SubtitleDiscoveryTarget?
     private var embeddedChineseExports: Set<URL> = []
 
-    func exportOriginalEnglish(for video: URL) {
-        guard let name = SubtitlePolisher.originalEnglishName(for: video) else {
+    func exportOriginalSource(for video: URL) {
+        guard let name = SubtitlePolisher.originalSourceName(for: video) else {
             showNotice(L("未找到原字幕备份"), kind: .warning)
             return
         }
         let panel = NSSavePanel()
-        panel.title = L("导出英文原字幕…")
+        panel.title = L("导出原字幕…")
         panel.nameFieldStringValue = name
         panel.directoryURL = video.deletingLastPathComponent()
         if let type = UTType(filenameExtension: (name as NSString).pathExtension) { panel.allowedContentTypes = [type] }
@@ -270,12 +270,12 @@ final class DownloadStore: ObservableObject {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {
-            try SubtitlePolisher.exportEnglishOriginal(for: video, to: destination)
-            showNotice(L("已导出英文原字幕，双语字幕未更改。"), kind: .success)
+            try SubtitlePolisher.exportOriginalSource(for: video, to: destination)
+            showNotice(L("已导出原字幕，双语字幕未更改。"), kind: .success)
         } catch CocoaError.fileWriteFileExists {
             showNotice(L("该文件已存在，请换一个文件名，原字幕未更改。"), kind: .warning)
         } catch {
-            showNotice(L("无法导出英文原字幕，请检查保存位置。"), kind: .warning)
+            showNotice(L("无法导出原字幕，请检查保存位置。"), kind: .warning)
         }
     }
 
@@ -491,7 +491,7 @@ final class DownloadStore: ObservableObject {
                 }
             }
             guard !Task.isCancelled else { return }
-            var generatedEnglish: SubtitlePolisher.GeneratedEnglish?
+            var generatedSource: SubtitlePolisher.GeneratedSource?
             if SubtitlePolisher.findSubtitle(for: videoURL, preferForeign: mode == .translate) == nil && !SubtitlePolisher.hasBackup(for: videoURL) {
                 let extraction = Task.detached(priority: .userInitiated) {
                     SubtitlePolisher.extractEmbeddedSubtitle(for: videoURL, preferForeign: mode == .translate, requireNewFile: true)
@@ -500,7 +500,7 @@ final class DownloadStore: ObservableObject {
                     await extraction.value
                 } onCancel: { extraction.cancel() }
                 guard !Task.isCancelled else { return }
-                if let extracted { generatedEnglish = .init(video: videoURL, created: extracted) }
+                if let extracted { generatedSource = .init(video: videoURL, created: extracted) }
                 if extracted == nil, config.isConfiguredForAI || !mode.isAI {
                     if let tools = SubtitleTranscriber.configuredTools {
                         self?.localProcessingByPath[pathKey] = Item.LocalProcessing(label: L("正在转写语音"), detail: L("正在提取音轨…"), progress: 0.05, kind: .transcribing)
@@ -540,7 +540,7 @@ final class DownloadStore: ObservableObject {
                         } onCancel: { recognition.cancel() }
                         guard !Task.isCancelled else { return }
                         if case .generated(let source) = outcome {
-                            generatedEnglish = .init(video: videoURL, created: source)
+                            generatedSource = .init(video: videoURL, created: source)
                         }
                         if case .skippedChinese = outcome {
                             let msg = L("识别到中文原声，已跳过翻译。")
@@ -570,7 +570,7 @@ final class DownloadStore: ObservableObject {
                                                           chineseEnglish: useChineseEnglish,
                                                           translateChineseSource: singleVideoSubtitleRequest && mode == .translate,
                                                           preservePreviousTranslation: preservePreviousTranslation,
-                                                          generatedEnglish: generatedEnglish,
+                                                          generatedSource: generatedSource,
                                                           progress: onTranslateProgress)
                 ?? SubtitlePolisher.ProcessingResult(L("未找到外挂或内嵌字幕，可在设置中配置本地语音识别"), .warning)
             guard !Task.isCancelled, let self else { return }

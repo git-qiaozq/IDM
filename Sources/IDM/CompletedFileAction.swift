@@ -43,11 +43,79 @@ enum CompletedFileAction {
         return mode(for: target)
     }
 
+    struct IINALaunchPlan: Equatable, Sendable {
+        let cli: URL
+        let arguments: [String]
+    }
+
+    /// 当默认播放器为 IINA 且同目录存在与双语 `.zh-*.ass` 竞争的其他外挂字幕时，
+    /// 优先通过 IINA 内置的 `iina-cli` 指定双语字幕轨，避免播放器按字母序选中纯外语原轨。
+    static func preferredIINALaunch(
+        for video: URL,
+        defaultApp: URL?,
+        preferredSubtitle: URL?,
+        bundleIdentifier: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier },
+        isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> IINALaunchPlan? {
+        guard let defaultApp, let preferredSubtitle,
+              FileSelection.videoExt.contains(video.pathExtension.lowercased()) else { return nil }
+        guard bundleIdentifier(defaultApp)?.lowercased() == "com.colliderli.iina" else { return nil }
+        let cli = defaultApp.appendingPathComponent("Contents/MacOS/iina-cli")
+        guard isExecutable(cli.path) else { return nil }
+
+        let videoStem = video.deletingPathExtension().lastPathComponent
+        let subStem = preferredSubtitle.deletingPathExtension().lastPathComponent
+        let prefix = videoStem.lowercased() + "."
+        var slangTags: [String] = []
+        if subStem.lowercased().hasPrefix(prefix) {
+            let tag = String(subStem.dropFirst(videoStem.count + 1))
+                .split(separator: ".").first.map(String.init) ?? ""
+            if !tag.isEmpty { slangTags.append(tag.lowercased()) }
+        }
+        for fallback in ["zh", "zh-hans", "chi", "zho"] where !slangTags.contains(fallback) {
+            slangTags.append(fallback)
+        }
+        let arguments = [
+            "--no-stdin",
+            "--mpv-sub-file=\(preferredSubtitle.path)",
+            "--mpv-slang=\(slangTags.joined(separator: ","))",
+            video.path
+        ]
+        return IINALaunchPlan(cli: cli, arguments: arguments)
+    }
+
     @MainActor static func perform(_ file: URL) {
         guard file.isFileURL else { return }
         switch resolvedMode(for: file) {
         case .revealInFinder: NSWorkspace.shared.activateFileViewerSelecting([file])
-        case .openDefault: NSWorkspace.shared.open(file)
+        case .openDefault:
+            guard FileSelection.videoExt.contains(file.pathExtension.lowercased()),
+                  let app = NSWorkspace.shared.urlForApplication(toOpen: file),
+                  Bundle(url: app)?.bundleIdentifier?.lowercased() == "com.colliderli.iina" else {
+                NSWorkspace.shared.open(file)
+                return
+            }
+            // 查找外挂字幕和等待启动器退出都不占用主线程。保留原来的默认打开路径作为兜底。
+            Task.detached(priority: .userInitiated) {
+                if let plan = preferredIINALaunch(for: file, defaultApp: app,
+                                                  preferredSubtitle: SubtitlePolisher.preferredPlaybackSubtitle(for: file)) {
+                    let process = Process()
+                    process.executableURL = plan.cli
+                    process.arguments = plan.arguments
+                    process.standardInput = FileHandle.nullDevice
+                    process.standardOutput = FileHandle.nullDevice
+                    process.standardError = FileHandle.nullDevice
+                    do {
+                        try process.run()
+                        process.waitUntilExit()
+                        if process.terminationStatus == 0 { return }
+                    } catch { /* 无法启动时沿用系统默认播放器。 */ }
+                }
+                await MainActor.run {
+                    if resolvedMode(for: file) == .openDefault { NSWorkspace.shared.open(file) }
+                    else { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                }
+            }
         }
     }
 }
