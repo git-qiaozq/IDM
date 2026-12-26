@@ -105,7 +105,11 @@ Install the browser extension when you want to download videos, cloud-drive file
 
 ### 1. Video Downloads & Bilingual Subtitles
 
-When subtitles are enabled, IDM creates a dedicated folder for each video. With **AI translation (Bilingual)** selected, it re-segments fragmented YouTube captions into full sentences, extracts a consistent terminology glossary, and writes a single cleanly styled bilingual **`.ass`** file (Chinese primary line on top, smaller original text below) so players like IINA, VLC, and Infuse display it cleanly out of the box without track conflicts.
+Select **AI translation (Bilingual)** to create subtitles with Chinese above the original text. For videos without subtitles, you can transcribe the audio with a local speech recognizer you have configured.
+
+Choose the genre and translation mode in **Settings → Advanced → Subtitle Translation**. By default, IDM detects the genre and uses Detailed mode to review more lines and sample scene changes when joining short English captions. Fast mode keeps the essential checks. Both use the service selected in Subtitles.
+
+Right-click a completed video to export or restore its backed-up original subtitles. When IINA is your default player, opening a video with multiple external subtitle tracks from IDM prioritizes the bilingual track.
 
 <div align="center">
 <img src="docs/images/subtitle-translation-comparison-nasa-en.png" alt="Before and after subtitle processing at 00:09.50: fragmented auto-captions vs clean bilingual ASS" width="880">

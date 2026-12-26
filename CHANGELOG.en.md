@@ -1,5 +1,16 @@
 # What's New
 
+## 1.3.0 · 2026-12-26
+
+- The video hover button retries when the extension is waking up or the connection drops. Retries of the same click do not add a second task. Error messages explain how to proceed.
+- Improved download buttons on pages that were already open during an extension update, reducing duplicate loading and errors.
+- Subtitle translation recognizes film and TV dialogue, technical demos and interviews. Choose a genre and switch between Fast and Detailed in Settings → Advanced → Subtitle Translation.
+- Improved subtitle phrasing and line breaks. Detailed mode samples scene changes to help keep the second half of a sentence from appearing too early.
+- Improved checks for numbers, percentage changes, commands and negation. IDM corrects some swapped translations and skips review alerts for reading speed or line length alone.
+- Export and restore original subtitles in more languages, including Japanese and Korean. When translating again after a restore, IDM hides the unchanged original track and keeps any edits you made.
+- When IINA is your default player, opening a video with multiple external subtitle tracks from IDM prioritizes the bilingual track.
+- Translating from the context menu now shows a clear notice when speech recognition finds no dialogue and skips subtitle generation.
+
 ## 1.1.0 · 2026-12-20
 
 - IDM waits for active tasks to finish before updating or reopening to change languages. You can cancel while waiting.
