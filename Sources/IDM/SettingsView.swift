@@ -1495,12 +1495,17 @@ struct SubtitleSettingsSection: View {
         .onChange(of: config.model) { keys.reset() }
         .onReceive(NotificationCenter.default.publisher(for: SubtitlePolishConfig.didChangeNotification)) { _ in
             let current = SubtitlePolishConfig.current
+            config.genre = current.genre
+            config.detailedSubtitles = current.detailedSubtitles
             if current.sessionToken != config.sessionToken || current.secureKeyRefs != config.secureKeyRefs || current.legacyProviders != config.legacyProviders {
                 keys.reset()
                 config = current
             }
         }
         .onAppear {
+            let current = SubtitlePolishConfig.current
+            config.genre = current.genre
+            config.detailedSubtitles = current.detailedSubtitles
             syncLocalModelsState()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

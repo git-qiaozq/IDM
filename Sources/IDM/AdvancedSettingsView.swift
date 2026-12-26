@@ -7,6 +7,7 @@ struct AdvancedSettingsView: View {
             VStack(spacing: 16) {
                 AdvancedSettingsCard { ProxySettings() }
                 AdvancedSettingsCard { CustomVideoSitesEditor() }
+                AdvancedSettingsCard { SubtitleTranslationSettings() }
             }
             .padding(20)
         }
@@ -40,6 +41,55 @@ struct AdvancedSettingsTitle: View {
             Text(name).font(.system(size: 14, weight: .semibold))
         }
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct SubtitleTranslationSettings: View {
+    @State private var genre = SubtitleGenre.automatic
+    @State private var detailed = true
+    @State private var saveFailed = false
+
+    private func reload() {
+        let config = SubtitlePolishConfig.current
+        genre = config.genre ?? .automatic
+        detailed = config.detailed
+    }
+
+    private func save(_ change: (inout SubtitlePolishConfig) -> Void) {
+        var config = SubtitlePolishConfig.current
+        change(&config)
+        saveFailed = !SubtitlePolishConfig.persist(config)
+        reload()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AdvancedSettingsTitle(name: "字幕翻译", icon: "captions.bubble")
+            HStack(spacing: 5) {
+                Text("字幕题材")
+                SettingsHelp("自动判断会根据视频标题和字幕内容选择题材。手动选择后，对之后的翻译生效。")
+                Spacer()
+                Picker("字幕题材", selection: Binding(get: { genre }, set: { value in
+                    save { $0.genre = value }
+                })) {
+                    ForEach(SubtitleGenre.allCases, id: \.self) { Text($0.label).tag($0) }
+                }.labelsHidden().frame(width: 180)
+            }
+            HStack(spacing: 5) {
+                Text("翻译模式")
+                SettingsHelp("快速模式只复核关键疑点。精细模式还会检查更多译句，并在合并英文短句时抽查镜头切换。两种模式都使用当前翻译服务。")
+                Spacer()
+                Picker("翻译模式", selection: Binding(get: { detailed }, set: { value in
+                    save { $0.detailedSubtitles = value }
+                })) {
+                    Text("快速").tag(false)
+                    Text("精细").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
+            }
+            if saveFailed { Text("未能保存字幕翻译设置").foregroundStyle(.red) }
+        }
+        .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: SubtitlePolishConfig.didChangeNotification)) { _ in reload() }
     }
 }
 
