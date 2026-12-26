@@ -49,6 +49,20 @@ final class Gateway: @unchecked Sendable {
     }
     @MainActor private var browserHandoffReceipts: [UUID: BrowserHandoffReceipt] = [:]
 
+    // 手动点击可以重复下载，只有同一次点击的网络重试共享回执。不要占用自动接管的回退记录。
+    @MainActor private var clickReceipts: [UUID: (url: String, time: TimeInterval)] = [:]
+
+    @MainActor private func acceptClick(_ id: UUID?, url: String, dispatch: () -> Int) -> Int {
+        guard let id else { return dispatch() }
+        let now = ProcessInfo.processInfo.systemUptime
+        clickReceipts = clickReceipts.filter { now - $0.value.time < 120 }
+        if let prior = clickReceipts[id] { return prior.url == url ? 200 : 409 }
+        guard clickReceipts.count < 2048 else { return 503 }
+        let code = dispatch()
+        if code == 200 { clickReceipts[id] = (url, now) }
+        return code
+    }
+
     private var listener: NWListener?
     private weak var store: DownloadStore?
     private let token: String
@@ -250,7 +264,7 @@ final class Gateway: @unchecked Sendable {
         if r.path.hasPrefix("/extension/ping") {
             // ready：内核已就绪。扩展拉起 App 后等到它为 true 再交任务，否则任务要排队等内核启动
             let ready = await MainActor.run { handoffReady() }
-            return (200, json(["ok": true, "version": BrowserExtension.bundledVersion, "ready": ready, "browserHandoffVersion": 1, "browserHandoffEpoch": browserHandoffEpoch]))
+            return (200, json(["ok": true, "version": BrowserExtension.bundledVersion, "ready": ready, "browserHandoffVersion": 1, "browserHandoffEpoch": browserHandoffEpoch, "manualRetryVersion": 1]))
         }
         guard r.method == "POST", let obj = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else { return (400, json(["ok": false])) }
         if let origin = r.headers["origin"], Self.storeOrigins.contains(origin), !Self.validStorePayload(obj) { return (400, json(["ok": false])) }
@@ -353,6 +367,13 @@ final class Gateway: @unchecked Sendable {
                   let text = raw as? String, let id = UUID(uuidString: text) else { return (400, json(["ok": false])) }
             handoffID = id
         } else { handoffID = nil }
+        let clickID: UUID?
+        if let raw = obj["manualClickId"] {
+            guard handoffID == nil, r.path == "/extension/add", r.headers["origin"] == Self.extensionOrigin,
+                  let text = raw as? String, let id = UUID(uuidString: text) else { return (400, json(["ok": false])) }
+            guard obj["browserHandoffEpoch"] as? String == browserHandoffEpoch else { return (409, json(["ok": false])) }
+            clickID = id
+        } else { clickID = nil }
         if handoffID != nil, let epoch = obj["browserHandoffEpoch"] as? String, epoch != browserHandoffEpoch {
             // A restarted App cannot attest to any prior process's receipts.
             if r.path == "/extension/status" { return (200, json(["ok": true, "state": "unknown"])) }
@@ -394,12 +415,15 @@ final class Gateway: @unchecked Sendable {
             guard Self.allowsXVideoButton(origin: r.headers["origin"], path: r.path, url: url) else {
                 return (400, json(["ok": false]))
             }
-            let accepted = await MainActor.run {
-                guard let store else { return false }
-                store.requestXButtonVideo(url, headers: headers, playback: (obj["xPlayback"] as? String).flatMap(XVideoTarget.Playback.init))
-                return true
+            let playback = (obj["xPlayback"] as? String).flatMap(XVideoTarget.Playback.init)
+            let code = await MainActor.run {
+                acceptClick(clickID, url: url) {
+                    guard let store else { return 503 }
+                    store.requestXButtonVideo(url, headers: headers, playback: playback)
+                    return 200
+                }
             }
-            return (accepted ? 200 : 503, json(["ok": accepted]))
+            return (code, json(["ok": code == 200]))
         }
         if let cookies = obj["cookies"] as? [[String: Any]] { SiteCookies.save(cookies, for: url) }   // 抖音、小红书的登录信息
         // 弹窗打开后名单可能已被删除。避免把已失效的页面下载成 HTML。
@@ -432,8 +456,10 @@ final class Gateway: @unchecked Sendable {
                 }) else { return 409 }
                 browserHandoffReceipts[handoffID] = BrowserHandoffReceipt(url: url, time: Date())
             }
-            handoffDispatch(url, headers, obj["name"] as? String, forceVideo, knownSize)
-            return 200
+            return acceptClick(clickID, url: url) {
+                handoffDispatch(url, headers, obj["name"] as? String, forceVideo, knownSize)
+                return 200
+            }
         }
         return (code, json(["ok": code == 200]))
     }

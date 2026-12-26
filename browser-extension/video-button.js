@@ -18,7 +18,14 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     idle: zh ? "用 IDM 下载这个视频" : "Download this video with IDM",
     busy: zh ? "正在交给 IDM…" : "Sending…",
     done: zh ? "已交给 IDM" : "Sent to IDM",
-    fail: zh ? "未能添加，可点工具栏图标重试" : "Couldn't add. Retry from the toolbar icon",
+    fail: zh ? "未能添加，请刷新页面或使用工具栏图标" : "Refresh the page or use the toolbar icon",
+    stale: zh ? "扩展已更新，请刷新网页后重试" : "Extension updated. Refresh this page",
+    offline: zh ? "未连上 IDM，请检查应用是否已启动" : "Cannot reach IDM. Check that the app is running",
+    timeout: zh ? "连接超时，请先检查 IDM 任务列表" : "Connection timed out. Check your IDM tasks first",
+    rejected: zh ? "IDM 未接受请求，请检查链接或设置" : "IDM declined the request. Check the link or settings",
+    uncertain: zh ? "未收到回执，请先检查 IDM 任务列表" : "No response. Check your IDM tasks first",
+    worker: zh ? "扩展未响应，请稍后重试" : "The extension is waking up. Please retry",
+    noVideo: zh ? "未找到可下载视频，请先播放或打开详情页" : "Play the video or open its details and retry",
   };
   const hostName = location.hostname.toLowerCase();
   const isYouTube = !customPage && /(^|\.)youtube\.com$/.test(hostName);
@@ -504,25 +511,49 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
 
   document.addEventListener("mouseleave", () => { if (video) hide(false); }, { signal });
 
+  async function sendWithRetry(payload) {
+    const page = location.href, player = video;
+    for (let attempt = 0; ; attempt++) {
+      if (signal.aborted || !chrome.runtime?.id) throw new Error("Extension context invalidated");
+      try {
+        return await chrome.runtime.sendMessage(payload);
+      } catch (error) {
+        // 仅在后台尚未接收时重试。通道在发送后关闭时，任务可能已被接收。
+        if (attempt || !/Receiving end does not exist|Could not establish connection/i.test(error?.message)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 180));
+        if (page !== location.href || player !== video || !player?.isConnected ||
+            (payload.type === "downloadXVideo" && selectedXVideo(player) !== payload.url) ||
+            (isYouTube && !isEmbed && youtubeTarget(player) !== previewID)) return { ok: false };
+      }
+    }
+  }
+
   button.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
     if (button.disabled || ((isX || isEmbed) && !e.isTrusted)) return;
     setState("busy");
     let ok = false;
     let xError = "";
+    async function send(payload) {
+      const response = await sendWithRetry(payload);
+      if (response?.ok === true) return true;
+      if (response?.noVideo) xError = words.noVideo;
+      else if (["timeout", "offline", "rejected"].includes(response?.reason)) xError = words[response.reason];
+      return false;
+    }
     try {
       const card = isStockSite && video ? stockCardInfo(video) : null;
       if (isEmbed) {
         if (video?.isConnected && playerPath === location.pathname) {
-          ok = (await chrome.runtime.sendMessage({type: "downloadEmbed", playerPath}))?.ok === true;
+          ok = await send({type: "downloadEmbed", playerPath});
         }
       } else if (isFacebook) {
         const match = typeof facebookVideoSelection === "function" && facebookVideoSelection(location.href, document, video);
         if (!match?.url) {
           xError = zh ? "无法确定视频，请打开详情页重试" : "Open the video details and try again";
         } else {
-          ok = (await chrome.runtime.sendMessage({ type: "downloadFacebookVideo", url: match.url,
-            title: match.title, author: match.author }))?.ok === true;
+          ok = await send({ type: "downloadFacebookVideo", url: match.url,
+            title: match.title, author: match.author });
         }
       } else if (isX && !location.pathname.startsWith("/i/broadcasts/")) {
         // 点击时再核对一次，避免滚动后复用的播放器已经换帖。失败时绝不退回整页抓取。
@@ -534,27 +565,37 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
           xTarget = null;
         } else {
           const playback = xPlaybackSource(video);
-          ok = (await chrome.runtime.sendMessage({ type: "downloadXVideo", url, playback }))?.ok === true;
+          ok = await send({ type: "downloadXVideo", url, playback });
         }
       } else if (isYouTube) {
         const id = youtubeTarget(video);
         if (id !== null && id === previewID) {
           const message = { type: "downloadPage", requireVideo: false, customPage: false };
           if (id) message.youtubeVideoID = id;
-          ok = (await chrome.runtime.sendMessage(message))?.ok === true;
+          ok = await send(message);
         }
       } else if (card) {
-        ok = (await chrome.runtime.sendMessage({
+        ok = await send({
           type: "downloadMedia",
           item: { url: card.src, kind: "视频", ext: "mp4", title: card.title, referrer: location.href }
-        }))?.ok === true;
+        });
       } else {
-        ok = (await chrome.runtime.sendMessage({ type: "downloadPage", requireVideo: false, customPage }))?.ok === true;
+        ok = await send({ type: "downloadPage", requireVideo: false, customPage });
       }
-    } catch (_) {}
-    if (isX && !ok && !xError) xError = zh ? "未能添加，请检查 IDM 是否已启动" : "Couldn’t add the video. Check that IDM is running.";
+    } catch (error) {
+      if (/Extension context invalidated/i.test(error?.message)) xError = words.stale;
+      else if (/port closed|channel closed/i.test(error?.message)) xError = words.uncertain;
+      else if (/Receiving end does not exist|Could not establish connection/i.test(error?.message)) xError = words.worker;
+    }
+    if (signal.aborted) return;
+    if (!ok && !xError) xError = words.fail;
     setState(ok ? "done" : "fail", xError);
-    setTimeout(() => { setState("idle"); if (!video) hide(true); }, ok ? 2500 : 4000);
+    setTimeout(() => {
+      if (signal.aborted) return;
+      if (xError === words.stale) { remove(); return; }
+      setState("idle");
+      if (!video) hide(true);
+    }, ok ? 2500 : 5000);
   });
   return true;
 }

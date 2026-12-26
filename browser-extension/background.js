@@ -8,8 +8,6 @@ async function cloudDownloadTab(sender, tabId) {
   return tab;
 }
 
-async function launchApp() { return false; }
-
 // IDM 浏览器扩展：把浏览器里的下载交给本机的 IDM（127.0.0.1:6800）。
 // App 没开时什么都不拦，浏览器照常下载；App 只认本扩展的来源（manifest 里的 key 固定了扩展 ID），不需要填密钥。
 
@@ -658,7 +656,7 @@ function videoPageURL(url) {
 
 async function appReady() {
   try {
-    const r = await fetch(PING, { method: "POST" });
+    const r = await fetch(PING, { method: "POST", signal: AbortSignal.timeout(1800) });
     return (await r.json()).ready !== false;
   } catch (_) {
     return false;
@@ -684,17 +682,43 @@ async function sendToApp(url, referrer, name, tabId, mediaType, size, xPlayback)
   const body = { url, headers, cookies, name, mediaType };
   if (mediaType === "xVideoButton" && xPlayback) body.xPlayback = xPlayback;
   if (Number.isSafeInteger(size) && size > 0) body.size = size;
-  const post = () => fetch(APP, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  }).then((r) => r.ok);
-  try {
-    return await post();
-  } catch (_) {
-    // App 没开
-    if (tabId === undefined || !(await launchApp(tabId))) return false;
-    return post().catch(() => false);
+  // 每次点击独享编号和错误状态。旧版只投递一次，不重发已经可能被接收的任务。
+  const failure = (reason) => Object.assign(new Error(reason), { reason });
+  const connectionError = (error) =>
+    failure(["TimeoutError", "AbortError"].includes(error?.name) ? "timeout" : "offline");
+  if (tabId !== undefined) {
+    const probe = async () => {
+      const response = await fetch(PING, { method: "POST", signal: AbortSignal.timeout(1800) });
+      if (!response.ok) throw failure("rejected");
+      return response.json();
+    };
+    let info;
+    try { info = await probe(); }
+    catch (error) {
+      if (error.reason) throw error;
+      if (!(await launchApp(tabId))) throw connectionError(error);
+      try { info = await probe(); } catch (retry) { throw retry.reason ? retry : connectionError(retry); }
+    }
+    if (info.manualRetryVersion === 1 && typeof info.browserHandoffEpoch === "string") {
+      body.manualClickId = crypto.randomUUID();
+      body.browserHandoffEpoch = info.browserHandoffEpoch;
+    }
+  }
+  const payload = JSON.stringify(body);
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(APP, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: payload, signal: AbortSignal.timeout(5000),
+      });
+    } catch (error) {
+      if (!body.manualClickId || attempt > 0) throw connectionError(error);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      continue;
+    }
+    if (!response.ok) throw failure("rejected");
+    return true;
   }
 }
 
@@ -1046,7 +1070,8 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
 });
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+chrome.contextMenus.onClicked.addListener((info, tab) => downloadFromMenu(info, tab).catch(() => {}));
+async function downloadFromMenu(info, tab) {
   if (info.mediaType === "video" && typeof facebookVideoSelection === "function" && facebookVideoSelection(tab?.url).facebook) {
     await downloadVideoInTab(tab);
     return;
@@ -1068,7 +1093,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
   await sendToApp(url, info.pageUrl, undefined, tab?.id);
-});
+}
 
 // 悬浮按钮已经选定具体视频。只允许 X 顶层页面发送，不能再扫描整个标签页或取最近的网络记录。
 async function downloadXVideo(url, sender, playback) {
@@ -1147,7 +1172,7 @@ async function downloadEmbed(sender, playerPath) {
 // 弹出面板发来的请求
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.type === "downloadEmbed") {
-    downloadEmbed(_sender, msg.playerPath).then(ok => reply({ok}), () => reply({ok:false}));
+    downloadEmbed(_sender, msg.playerPath).then(ok => reply({ok}), error => reply({ ok: false, reason: error?.reason || "app_error" }));
     return true;
   }
   if (msg.type === "githubReleasePackage") {
@@ -1199,7 +1224,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg.type === "downloadXVideo") {
-    downloadXVideo(msg.url, _sender, msg.playback).then(ok => reply({ ok }), () => reply({ ok: false }));
+    downloadXVideo(msg.url, _sender, msg.playback).then(ok => reply({ ok }), error => reply({ ok: false, reason: error?.reason || "app_error" }));
     return true;
   }
   if (msg.type === "scanFacebookVideo") {
@@ -1226,7 +1251,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         : await scanFacebookInTab(tab);
       if (!selected.url || selected.url !== exact.url) return { ok: false, noVideo: true };
       return { ok: (await handoffFacebookVideo(tab, selected.url, selected)) === true };
-    })().then(reply, () => reply({ ok: false }));
+    })().then(reply, error => reply({ ok: false, reason: error?.reason || "app_error" }));
     return true;
   }
   if (msg.type === "downloadPage") {
@@ -1242,11 +1267,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       }
       const url = "https://www.youtube.com/watch?v=" + id;
       chrome.tabs.get(tab.id).then(current => current.url === tab.url && sendToApp(url, url, undefined, tab.id))
-        .then(ok => reply({ ok: ok === true }), () => reply({ ok: false }));
+        .then(ok => reply({ ok: ok === true }), error => reply({ ok: false, reason: error?.reason || "app_error" }));
       return true;
     }
     // 工具栏面板会带 tabId；视频上的「下载」按钮从页面里发来，用发送它的标签页
-    chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo, msg.customPage === true)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(() => reply({ ok: false }));
+    chrome.tabs.get(msg.tabId ?? _sender.tab?.id).then((tab) => downloadVideoInTab(tab, msg.requireVideo, msg.customPage === true)).then((ok) => reply({ ok: ok === true, noVideo: ok === null })).catch(error => reply({ ok: false, reason: error?.reason || "app_error" }));
     return true; // 异步回复
   }
   if (msg.type === "startCapture") {
@@ -1391,12 +1416,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       const valid = item.ext === "vimeo" ? /^https:\/\/vimeo\.com\/\d+$/.test(item.url)
         : /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(item.url);
       if (!valid || item.kind !== "视频") { reply({ok: false}); return; }
-      sendToApp(item.url, item.url, undefined, msg.tabId).then(ok => reply({ ok })).catch(() => reply({ ok: false }));
+      sendToApp(item.url, item.url, undefined, msg.tabId).then(ok => reply({ ok })).catch(error => reply({ ok: false, reason: error?.reason || "app_error" }));
       return true;
     }
     const stream = item.stream === true || ["m3u8", "mpd"].includes(item.ext);
     const name = stream ? undefined : mediaDownloadName(item);
-    sendToApp(item.url, item.referrer, name, msg.tabId, stream ? "stream" : undefined).then(ok => reply({ ok })).catch(() => reply({ ok: false }));
+    sendToApp(item.url, item.referrer, name, msg.tabId ?? _sender.tab?.id, stream ? "stream" : undefined).then(ok => reply({ ok })).catch(error => reply({ ok: false, reason: error?.reason || "app_error" }));
     return true;
   }
   if (msg.type === "scanHuggingFace") {
