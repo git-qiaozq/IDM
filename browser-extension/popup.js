@@ -372,8 +372,13 @@ async function main() {
   box.checked = settings?.takeover ?? true;
   box.disabled = !settings;
   box.onchange = async () => {
-    await chrome.storage.local.set({ takeover: box.checked });
-    chrome.runtime.sendMessage({ type: "refreshBadge" });
+    try {
+      await chrome.storage.local.set({ takeover: box.checked });
+    } catch (_) {
+      box.checked = !box.checked;
+      return;
+    }
+    try { await chrome.runtime.sendMessage({ type: "refreshBadge" }); } catch (_) {}
   };
 
   const toggle = document.getElementById("video-detection");

@@ -7,14 +7,28 @@
   let lastActionSentAt = 0;
 
   // 扩展重载后，旧标签页中的运行环境可能已失效，不能影响网页本身的点击。
+  let detached = false;
+  function detachIfStale(error) {
+    if (detached) return;
+    if (error && !/Extension context invalidated/i.test(error.message || String(error))) return;
+    detached = true;
+    document.removeEventListener?.("click", rememberDownloadClick, true);
+    document.removeEventListener?.("auxclick", rememberDownloadClick, true);
+    document.removeEventListener?.("keydown", rememberDownloadKey, true);
+  }
   function safeSend(message) {
+    if (detached) return;
     try {
-      if (chrome.runtime?.id) chrome.runtime.sendMessage(message)?.catch(() => {});
-    } catch (_) {}
+      if (!chrome.runtime?.id) return detachIfStale();
+      chrome.runtime.sendMessage(message)?.catch(detachIfStale);
+    } catch (error) { detachIfStale(error); }
   }
 
   function githubReleasePackage(link) {
-    if (location.origin !== "https://github.com" || window.top !== window || chrome.extension?.inIncognitoContext ||
+    if (location.origin !== "https://github.com" || window.top !== window) return false;
+    try { if (chrome.extension?.inIncognitoContext) return false; }
+    catch (error) { detachIfStale(error); return false; }
+    if (
         link.origin !== location.origin || link.search || link.hash ||
         (link.target && link.target !== "_self")) return false;
     const page = location.pathname.split("/");
@@ -43,16 +57,18 @@
   function rememberDownloadClick(event) {
     if (!event.isTrusted || (event.type === "click" ? event.button !== 0 : event.button !== 1)) return;
     const now = Date.now();
+    if (detached) return;
     const link = event.composedPath().find(node => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
     if (link && event.type === "click" && !event.defaultPrevented && !event.metaKey &&
         !event.ctrlKey && !event.shiftKey && !event.altKey && githubReleasePackage(link)) {
       try {
-        if (!chrome.runtime?.id) return;
+        if (!chrome.runtime?.id) return detachIfStale();
         const receipt = chrome.runtime.sendMessage({ type: "githubReleasePackage", url: link.href, time: now });
         event.preventDefault();
         event.stopImmediatePropagation();
-        receipt.then(result => { if (!result?.handled) showUncertainHandoff(); }).catch(showUncertainHandoff);
-      } catch (_) {
+        receipt.then(result => { if (!result?.handled) showUncertainHandoff(); }).catch(error => { detachIfStale(error); showUncertainHandoff(); });
+      } catch (error) {
+        detachIfStale(error);
         if (event.defaultPrevented) showUncertainHandoff();
       }
       return;

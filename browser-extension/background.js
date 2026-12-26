@@ -40,8 +40,10 @@ chrome.alarms.create("shandian-ping", { periodInMinutes: 10 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "shandian-ping") ping(); });
 
 async function enabled() {
-  const { takeover = true } = await chrome.storage.local.get("takeover");
-  return takeover;
+  try {
+    const { takeover = true } = await chrome.storage.local.get("takeover");
+    return takeover;
+  } catch (_) { return false; } // 配置不可用时让浏览器继续处理。
 }
 
 // 浏览器的文字角标无法调小。开启侦测时在原图标右下角绘制绿色运行标识，按像素密度等比放大。
@@ -1491,9 +1493,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     })().then(reply).catch(() => reply({ ok: false }));
     return true;
   }
-  if (msg.type === "refreshBadge") refreshBadge();
+  if (msg.type === "refreshBadge") void refreshBadge().catch(() => {});
   if (msg.type === "linkPikPak") {
-    linkPikPak(msg.tabId).then((ok) => reply({ ok }));
+    linkPikPak(msg.tabId).then((ok) => reply({ ok }), () => reply({ok:false}));
     return true;
   }
 });
@@ -1520,10 +1522,13 @@ async function restoreGitHubDownloadClickListeners() {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   void restoreGitHubDownloadClickListeners().catch(() => {});
-  await chrome.contextMenus.removeAll();   // 更新扩展时旧菜单还在，先清掉再建
-  chrome.contextMenus.create({ id: "shandian", title: T("用 IDM 下载"), contexts: ["link", "video", "audio"] });
+  try { await chrome.contextMenus.removeAll(); } catch (_) {}   // 更新扩展时旧菜单还在，先清掉再建
+  const createMenu = item => {
+    try { chrome.contextMenus.create(item, () => { void chrome.runtime.lastError; }); } catch (_) {}
+  };
+  createMenu({ id: "shandian", title: T("用 IDM 下载"), contexts: ["link", "video", "audio"] });
   // 抖音、小红书页面上任何地方右键都有，不用找视频元素
-  chrome.contextMenus.create({
+  createMenu({
     id: "shandian-page", title: T("用 IDM 下载这个视频"), contexts: ["page", "frame", "image"],
     documentUrlPatterns: ["*://*.douyin.com/*", "*://*.xiaohongshu.com/*", "*://*.xinpianchang.com/*", "*://*.vimeo.com/*"],
   });
@@ -1534,7 +1539,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 chrome.runtime.onStartup.addListener(() => {
   void restoreGitHubDownloadClickListeners().catch(() => {});
-  refreshBadge();
+  void refreshBadge().catch(() => {});
   ping();
 });
 
@@ -1554,7 +1559,7 @@ const linkTabs = new Set();
 chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   if ((change.url || tab.url || "").includes("#shandian-link")) linkTabs.add(tabId);
   if (change.status !== "complete" || !linkTabs.has(tabId) || !tab.url || !tab.url.startsWith("https://mypikpak.com/")) return;
-  if (await linkPikPak(tabId)) linkTabs.delete(tabId);
+  if (await linkPikPak(tabId).catch(() => false)) linkTabs.delete(tabId);
 });
 
 async function linkPikPak(tabId) {
