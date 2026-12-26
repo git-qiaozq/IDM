@@ -236,3 +236,20 @@ test('内嵌播放器未开始播放时，悬浮按钮也能交接当前框架�
     assert.equal(h.messages[0].playerPath,new URL(url).pathname);
   }
 });
+
+test('后台恢复和浏览器版本更新不重复注入，失效的旧按钮可安全卸载', async () => {
+  const h = setup();
+  assert.equal(h.attempts.length,0);
+  await h.chrome.runtime.onInstalled.fire({reason:'chrome_update'});
+  assert.equal(h.attempts.length,0);
+  await h.chrome.runtime.onInstalled.fire({reason:'update'});
+  assert.equal(h.attempts.length,1);
+  h.document.hidden=false;
+  h.emit('mousemove',{clientX:200,clientY:130,composedPath:()=>[]});
+  const host=h.elements[0];
+  assert.equal(host.isConnected,true);
+  Object.defineProperty(h.chrome.runtime,'id',{get(){throw Error('Extension context invalidated');}});
+  h.emit('mousemove',{clientX:200,clientY:130,composedPath:()=>[]});
+  assert.equal(host.isConnected,false);
+  assert.equal(vm.runInContext(script('video-button')+';installIDMVideoButton()',h.page),false);
+});

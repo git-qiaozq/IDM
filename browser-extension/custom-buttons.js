@@ -100,7 +100,10 @@ const customButtons = (() => {
   chrome.windows.onFocusChanged.addListener(id => {
     if (id !== chrome.windows.WINDOW_ID_NONE) void active();
   });
-  chrome.runtime.onInstalled.addListener(() => active(true));
+  // 只在安装、升级或浏览器启动时补载。后台每次唤醒都执行本脚本，不能在顶层遍历标签页。
+  chrome.runtime.onInstalled.addListener(details => {
+    if (details?.reason === "install" || details?.reason === "update") return active(true);
+  });
   chrome.runtime.onStartup.addListener(() => active(true));
   return { active, refresh, detectionChanged };
 })();

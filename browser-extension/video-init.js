@@ -8,13 +8,14 @@
     if (paused) globalThis.__shandianVideoButton?.remove();
     else if (document.readyState !== "loading") installIDMVideoButton();
   }
-  function sync() {
+  async function sync() {
     const request = ++revision;
-    if (!chrome.runtime?.id) return;
-    chrome.runtime.sendMessage({ type: "videoDetectionStatus" }).then(state => {
+    try {
+      if (!chrome.runtime?.id) return;
+      const state = await chrome.runtime.sendMessage({ type: "videoDetectionStatus" });
       if (request !== revision) return;
       apply(state?.paused !== false);
-    }).catch(() => {});
+    } catch (_) { /* 重载时旧页面的扩展上下文可能已失效。 */ }
   }
   chrome.runtime.onMessage.addListener(message => {
     if (message.type === "pauseVideoDetection") { revision++; apply(true); }

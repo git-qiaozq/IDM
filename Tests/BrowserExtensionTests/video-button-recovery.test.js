@@ -60,7 +60,7 @@ test('后台尚未接收时重试，切换页面、回执不明或上下文失�
   const snippet=btnCode.slice(btnCode.indexOf('  async function sendWithRetry('),btnCode.indexOf('  button.addEventListener("click"'));
   for(const mode of ['wake','moved','closed','invalid']){
     let calls=0;
-    const ctx=vm.createContext({video:{isConnected:true},location:{href:'page'},signal:{aborted:false},
+    const ctx=vm.createContext({isAlive:()=>true,video:{isConnected:true},location:{href:'page'},signal:{aborted:false},
       isYouTube:false,setTimeout(f){if(mode==='moved')ctx.location.href='other';f();},
       chrome:{runtime:{id:'mock',async sendMessage(){
         calls++;

@@ -4,6 +4,10 @@
 // 声明式加载和后台补载共用同一函数。再次核对主机，防止执行前标签页已经跳转。
 function installIDMVideoButton(expectedHost = "", customPage = false) {
   if (expectedHost && location.hostname !== expectedHost) return false;
+  function isAlive() {
+    try { return Boolean(chrome.runtime?.id); } catch (_) { return false; }
+  }
+  if (!isAlive()) return false;
   const existing = globalThis.__shandianVideoButton;
   if (existing) {
     if (existing.customPage === customPage) {
@@ -139,7 +143,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
     host.remove();
     if (globalThis.__shandianVideoButton?.remove === remove) delete globalThis.__shandianVideoButton;
     // 扩展被重新加载后，旧脚本仍需移除页面图标，此时浏览器接口可能已经失效。
-    if (chrome.runtime?.id) chrome.runtime.onMessage?.removeListener?.(onMessage);
+    if (isAlive()) chrome.runtime.onMessage?.removeListener?.(onMessage);
   }
   function onMessage(message) {
     if (message.type === "pauseVideoDetection" || (customPage && message.type === "removeCustomVideoButton")) remove();
@@ -427,6 +431,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   }
 
   function place() {
+    if (!isAlive()) { remove(); return; }
     if (!video?.isConnected) return hide(true);
     const base = video.getBoundingClientRect();
     const r = visibleRect(video, base);
@@ -469,7 +474,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
 
   // 站内切换可能替换整个播放器。鼠标停在原位时，等新视频就绪后也要恢复图标。
   function refreshPlayer() {
-    if (!chrome.runtime?.id) { remove(); return; }
+    if (!isAlive()) { remove(); return; }
     if (document.hidden) { hide(true); return; }
     if (video?.isConnected && host.matches(":hover")) { place(); return; }
     const current = document.querySelector?.(isYouTube ? "#movie_player:hover video.html5-main-video, video:hover" : "video:hover");
@@ -490,7 +495,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   refreshPlayer();
 
   document.addEventListener("mousemove", (e) => {
-    if (!chrome.runtime?.id) { remove(); return; }
+    if (!isAlive()) { remove(); return; }
     if (e.composedPath().includes(host)) { clearTimeout(hideTimer); return; }
     const now = Date.now();
     // 快速移入后停住时，不能把首次进入播放器的移动事件过滤掉。
@@ -514,7 +519,7 @@ function installIDMVideoButton(expectedHost = "", customPage = false) {
   async function sendWithRetry(payload) {
     const page = location.href, player = video;
     for (let attempt = 0; ; attempt++) {
-      if (signal.aborted || !chrome.runtime?.id) throw new Error("Extension context invalidated");
+      if (signal.aborted || !isAlive()) throw new Error("Extension context invalidated");
       try {
         return await chrome.runtime.sendMessage(payload);
       } catch (error) {
